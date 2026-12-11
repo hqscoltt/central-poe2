@@ -38,6 +38,7 @@ export interface AppActions {
   openUrl: (title: string, url: string) => void;
   editProfile: () => void;
   setClass: (classId: string, ascendancyId?: string) => void;
+  openPlan: () => void;
 }
 
 export const AppContext = createContext<AppActions | null>(null);

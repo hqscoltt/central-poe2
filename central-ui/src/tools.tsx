@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardPaste,
+  Coins,
   Download,
   ExternalLink,
   FolderOpen,
@@ -24,6 +25,8 @@ import {
   type Economy,
   type FilterStatus,
   type GameState,
+  type BuildItem,
+  type BuildStage,
   type ImportedBuild,
   type Profile,
 } from "./store";
@@ -47,8 +50,10 @@ const Err = ({ msg }: { msg?: string }) => (msg ? <p className="err"><AlertTrian
 /** PoE2: no XP penalty while the gap is at most 3 + level/16 */
 const safeGap = (lvl: number) => 3 + Math.floor(lvl / 16);
 
-export function LevelingPanel({ profile, openUrl }: { profile: Profile; openUrl: (t: string, u: string) => void }) {
+export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile; openUrl: (t: string, u: string) => void; openPlan: () => void }) {
   const [g, setG] = useState<GameState>({ found: false });
+  const [build] = useStored<ImportedBuild | null>("build", null);
+  const [manual] = useStored<number | null>("planLevel", null);
   const cls = CLASSES.find((c) => c.id === profile.classId);
 
   useEffect(() => {
@@ -99,6 +104,29 @@ export function LevelingPanel({ profile, openUrl }: { profile: Profile; openUrl:
                   </button>
                 </div>
               )}
+            </>
+          )}
+        </section>
+        <section className="card framed">
+          <h3><Gem size={15} /> Sua build agora</h3>
+          {build?.stages?.length ? (
+            (() => {
+              const lvl = manual ?? g.charLevel ?? 1;
+              const i = stageIndex(build.stages, lvl);
+              const st = build.stages[i];
+              const nx = build.stages[i + 1];
+              return (
+                <>
+                  <p>Etapa <b>{st.title}</b> · {st.groups.reduce((n, x) => n + x.gems.length, 0)} gemas · {st.items.length} itens.</p>
+                  {nx && <p className="hint">Próxima: <b>{nx.title}</b> no nível {nx.guessed ? "~" : ""}{nx.minLevel}.</p>}
+                  <button className="btn gold small" onClick={openPlan}><Gem size={14} /> Ver o que buscar</button>
+                </>
+              );
+            })()
+          ) : (
+            <>
+              <p>Importe uma build e eu mostro aqui as gemas e os itens certos para o seu nível.</p>
+              <button className="btn ghost small" onClick={openPlan}><Import size={14} /> Importar build</button>
             </>
           )}
         </section>
@@ -326,15 +354,168 @@ export function FilterPanel({ openUrl }: { openUrl: (t: string, u: string) => vo
 
 /* ================================================================ build import */
 
+const SLOT_PT: Record<string, string> = {
+  "Weapon 1": "Arma", "Weapon 2": "Mão secundária", Helmet: "Elmo", "Body Armour": "Peitoral", Gloves: "Luvas", Boots: "Botas",
+  Amulet: "Amuleto", "Ring 1": "Anel", "Ring 2": "Anel", Belt: "Cinto", "Flask 1": "Frasco de vida", "Flask 2": "Frasco de mana",
+  "Charm 1": "Amuleto de proteção", "Charm 2": "Amuleto de proteção", "Charm 3": "Amuleto de proteção",
+};
+const RARITY_PT: Record<string, string> = { UNIQUE: "Único", RARE: "Raro", MAGIC: "Mágico", NORMAL: "Normal", RELIC: "Relíquia" };
+
+/** Stage the character should follow at this level: the last one that already started. */
+export function stageIndex(stages: BuildStage[], level: number) {
+  let idx = 0;
+  stages.forEach((s, i) => {
+    if ((s.minLevel ?? 1) <= level) idx = i;
+  });
+  return idx;
+}
+
+const tradeLeague = () => {
+  try {
+    return JSON.parse(localStorage.getItem("central.tool.league") ?? "null") || "Standard";
+  } catch {
+    return "Standard";
+  }
+};
+const tradeUrl = (it: BuildItem) => {
+  const query: Record<string, unknown> = { status: { option: "online" }, type: it.base };
+  if (it.rarity === "UNIQUE") query.name = it.name;
+  return `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(tradeLeague())}?q=${encodeURIComponent(JSON.stringify({ query }))}`;
+};
+const wikiUrl = (q: string) => `https://www.poe2wiki.net/index.php?search=${encodeURIComponent(q)}`;
+
+/** Where to get the item, in plain words. */
+function farmHint(it: BuildItem, areaLevel?: number): { text: string; here?: boolean } {
+  const req = it.levelReq;
+  const here = req !== undefined && areaLevel !== undefined ? areaLevel >= req : undefined;
+  if (it.rarity === "UNIQUE")
+    return { text: `Cai em qualquer área de nível ${req ?? "?"} ou mais (alguns únicos só caem de bosses: veja na wiki).`, here };
+  if (it.rarity === "RARE")
+    return { text: `Procure um ${it.base} raro com os atributos abaixo. Cai em áreas de nível ${req ?? "?"} ou mais, ou compre no mercado.`, here };
+  return { text: `Base ${it.base}: cai em áreas de nível ${req ?? "?"} ou mais. Melhore com Orbs.`, here };
+}
+
+const allGems = (s?: BuildStage) => new Set(s?.groups.flatMap((g) => g.gems.map((x) => x.name)) ?? []);
+const itemKey = (it: BuildItem) => `${it.slot}|${it.name}|${it.base}`;
+
+/** The live part: picks the stage for the character's level and lists what to get next. */
+function BuildPlan({ build, openUrl }: { build: ImportedBuild; openUrl: (t: string, u: string) => void }) {
+  const stages = build.stages?.length ? build.stages : [{ title: "Build", minLevel: 1, groups: build.groups, items: [] }];
+  const [g, setG] = useState<GameState>({ found: false });
+  const [manual, setManual] = useStored<number | null>("planLevel", null);
+  useEffect(() => {
+    bridge.gameState().then((r) => r.ok && setG(r.data));
+    return bridge.onGame(setG);
+  }, []);
+  const auto = manual === null;
+  const level = manual ?? g.charLevel ?? 1;
+  const idx = stageIndex(stages, level);
+  const st = stages[idx];
+  const prev = stages[idx - 1];
+  const next = stages[idx + 1];
+  const oldGems = allGems(prev);
+  const oldItems = new Set(prev?.items.map(itemKey) ?? []);
+
+  return (
+    <>
+      <section className="card framed wide">
+        <h3><MapPinned size={15} /> Seu nível</h3>
+        <div className="lvl-row">
+          <span className="lvl-num">{level}</span>
+          <input type="range" min={1} max={100} value={level} onChange={(e) => setManual(+e.target.value)} aria-label="Nível do personagem" />
+          {auto ? (
+            <span className="pill on"><CheckCircle2 size={13} /> {g.charLevel ? `Seguindo ${g.charName ?? "seu personagem"}` : "Abra o jogo para eu seguir seu nível"}</span>
+          ) : (
+            <button className="btn ghost small" onClick={() => setManual(null)}><RefreshCw size={13} /> Seguir meu personagem</button>
+          )}
+        </div>
+        {stages.length > 1 && (
+          <div className="stage-chips">
+            {stages.map((s, i) => (
+              <button key={i} className={"chip" + (i === idx ? " on" : "")} onClick={() => setManual(s.minLevel ?? 1)} title={s.guessed ? "Nível estimado: o título da etapa não diz o nível" : undefined}>
+                {s.title} <i>nv {s.guessed ? "~" : ""}{s.minLevel ?? 1}+</i>
+              </button>
+            ))}
+          </div>
+        )}
+        {g.zone && (
+          <p className="hint">Você está em <b>{g.zone}</b>{g.areaLevel ? ` (área nível ${g.areaLevel})` : ""}.</p>
+        )}
+        {next && (
+          <p className="hint">Próxima etapa: <b>{next.title}</b> no nível {next.guessed ? "~" : ""}{next.minLevel}.</p>
+        )}
+      </section>
+
+      <section className="card framed wide">
+        <h3><Gem size={15} /> Gemas · {st.title}</h3>
+        <div className="gem-groups">
+          {st.groups.map((grp, i) => (
+            <div key={i} className="gem-group">
+              {grp.label && <small>{grp.label}</small>}
+              {grp.gems.map((gem, j) => (
+                <span key={j} className={"gem" + (j === 0 ? " main" : "") + (prev && !oldGems.has(gem.name) ? " new" : "")}>
+                  {gem.name}{gem.level ? <i>{gem.level}</i> : null}
+                  {prev && !oldGems.has(gem.name) && <em>novo</em>}
+                </span>
+              ))}
+            </div>
+          ))}
+          {!st.groups.length && <p className="hint">Esta etapa não tem gemas.</p>}
+        </div>
+        <p className="hint">As gemas vêm das <b>Uncut Skill Gems</b> e <b>Uncut Support Gems</b> que caem dos monstros: quanto maior o nível da área, maior o nível da gema.</p>
+      </section>
+
+      <section className="card framed wide">
+        <h3><ShieldCheck size={15} /> Itens para buscar · {st.title}</h3>
+        {!st.items.length && <p className="hint">Esta build não traz itens para esta etapa.</p>}
+        <div className="item-grid">
+          {st.items.map((it, i) => {
+            const isNew = !!prev && !oldItems.has(itemKey(it));
+            const farm = farmHint(it, g.areaLevel);
+            return (
+              <article key={i} className={"build-item r-" + it.rarity.toLowerCase() + (isNew ? " new" : "")}>
+                <header>
+                  <small>{SLOT_PT[it.slot] ?? it.slot}{isNew && <em>novo</em>}</small>
+                  <b>{it.name}</b>
+                  {it.rarity !== "NORMAL" && it.name !== it.base && <span className="base">{it.base}</span>}
+                  <span className="rar">{RARITY_PT[it.rarity] ?? it.rarity}{it.levelReq ? ` · requer nível ${it.levelReq}` : ""}</span>
+                </header>
+                {it.mods.length > 0 && (
+                  <ul className="mods">{it.mods.slice(0, 5).map((m, j) => <li key={j}>{m}</li>)}</ul>
+                )}
+                <p className="farm">
+                  {farm.here === true && <span className="ok"><CheckCircle2 size={13} /> Pode cair onde você está. </span>}
+                  {farm.here === false && <span className="no"><XCircle size={13} /> Ainda não cai na sua área. </span>}
+                  {farm.text}
+                </p>
+                <div className="row">
+                  <button className="link" onClick={() => openUrl(`Wiki: ${it.rarity === "UNIQUE" ? it.name : it.base}`, wikiUrl(it.rarity === "UNIQUE" ? it.name : it.base))}>
+                    <BookOpen size={13} /> Onde cai
+                  </button>
+                  <button className="link" onClick={() => openUrl(`Mercado: ${it.rarity === "UNIQUE" ? it.name : it.base}`, tradeUrl(it))}>
+                    <Coins size={13} /> Comprar
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    </>
+  );
+}
+
 export function BuildPanel({ profile, onUseClass, openUrl }: { profile: Profile; onUseClass: (id: string, asc?: string) => void; openUrl: (t: string, u: string) => void }) {
   const [input, setInput] = useState("");
   const [build, setBuild] = useStored<ImportedBuild | null>("build", null);
+  const [, setManual] = useStored<number | null>("planLevel", null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
 
   const load = async (text: string) => {
     if (!text.trim()) return;
-    if (/maxroll\.gg|poe\.ninja|poe2db/.test(text)) {
+    if (/maxroll\.gg|poe\.ninja|poe2db/.test(text) && !/pobb\.in|pastebin/.test(text)) {
+      setErr("Esse link é de site: lá, use o botão de exportar para o Path of Building, copie o código e cole aqui.");
       openUrl("Build", text.trim());
       return;
     }
@@ -342,8 +523,10 @@ export function BuildPanel({ profile, onUseClass, openUrl }: { profile: Profile;
     setErr(undefined);
     const r = await bridge.importBuild(text);
     setBusy(false);
-    if (r.ok) setBuild(r.data);
-    else setErr(r.error);
+    if (r.ok) {
+      setBuild(r.data);
+      setManual(null);
+    } else setErr(r.error);
   };
 
   const match = CLASSES.find((c) => c.name.toLowerCase() === build?.className?.toLowerCase());
@@ -351,10 +534,10 @@ export function BuildPanel({ profile, onUseClass, openUrl }: { profile: Profile;
 
   return (
     <Panel>
-      <Head icon={Import} title="Importar build" sub="Cole o link do pobb.in, do pastebin ou o código do Path of Building e veja as gemas da build." />
+      <Head icon={Import} title="Plano da build" sub="Cole uma build do Path of Building. A Central segue o seu nível e mostra as gemas e os itens certos para cada etapa, e onde conseguir." />
       <div className="cards">
         <section className="card framed">
-          <h3><Import size={15} /> Colar build</h3>
+          <h3><Import size={15} /> {build ? "Trocar build" : "Colar build"}</h3>
           <textarea className="item-text short" value={input} onChange={(e) => setInput(e.target.value)} placeholder="https://pobb.in/…  ou o código do Path of Building" spellCheck={false} />
           <div className="row">
             <button className="btn gold" disabled={busy} onClick={() => load(input)}>
@@ -365,33 +548,27 @@ export function BuildPanel({ profile, onUseClass, openUrl }: { profile: Profile;
             </button>
           </div>
           <Err msg={err} />
-          <p className="hint">Link do Maxroll ou poe.ninja abre em uma janela da Central.</p>
+          <p className="hint">Nos guias do Maxroll e do Mobalytics, use o botão do <b>Path of Building</b> para copiar o código. Builds com várias etapas (nível 1, 12, 30…) viram um plano completo.</p>
         </section>
         {build && (
-          <section className="card framed wide">
-            <h3><Gem size={15} /> {build.className ?? "Build"}{build.ascendancy ? ` · ${build.ascendancy}` : ""}{build.level ? ` · nível ${build.level}` : ""}</h3>
+          <section className="card framed">
+            <h3><Gem size={15} /> {build.className ?? "Build"}{build.ascendancy ? ` · ${build.ascendancy}` : ""}</h3>
+            <dl className="facts">
+              <dt>Etapas</dt><dd>{build.stages?.length ?? 1}</dd>
+              <dt>Nível final</dt><dd>{build.level ?? "—"}</dd>
+            </dl>
             {match && match.id !== profile.classId && (
               <p className="verdict warn"><AlertTriangle size={16} /> Esta build é de {match.namePt}, mas seu personagem na Central é outro.
                 <button className="btn ghost small" onClick={() => onUseClass(match.id, asc?.id)}>Usar {match.namePt}</button></p>
             )}
-            <div className="gem-groups">
-              {build.groups.map((g, i) => (
-                <div key={i} className="gem-group">
-                  {g.label && <small>{g.label}</small>}
-                  {g.gems.map((gem, j) => (
-                    <span key={j} className={"gem" + (j === 0 ? " main" : "")}>{gem.name}{gem.level ? <i>{gem.level}</i> : null}</span>
-                  ))}
-                </div>
-              ))}
-              {!build.groups.length && <p className="hint">A build não tem gemas.</p>}
-            </div>
+            <button className="link" onClick={() => setBuild(null)}><XCircle size={13} /> Remover build</button>
           </section>
         )}
+        {build && <BuildPlan build={build} openUrl={openUrl} />}
       </div>
     </Panel>
   );
 }
-
 /* ================================================================ economy */
 
 export function EconomyPanel({ openUrl }: { openUrl: (t: string, u: string) => void }) {

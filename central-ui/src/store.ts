@@ -22,9 +22,21 @@ function read<T>(key: string, fallback: T): T {
 function usePersisted<T>(key: string, fallback: T) {
   const [value, setValue] = useState<T>(() => read(key, fallback));
   useEffect(() => {
-    if (value === undefined || value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
+    const json = value === undefined || value === null ? null : JSON.stringify(value);
+    if (json === localStorage.getItem(key)) return;
+    if (json === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, json);
+    // let other windows of the app that use the same key follow along
+    window.dispatchEvent(new CustomEvent("central-store", { detail: key }));
   }, [key, value]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent).detail === key) setValue(read(key, fallback));
+    };
+    window.addEventListener("central-store", on);
+    return () => window.removeEventListener("central-store", on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
   return [value, setValue] as const;
 }
 
@@ -139,8 +151,13 @@ export interface ImportedBuild {
   className?: string;
   ascendancy?: string;
   level?: string;
-  groups: { label: string; gems: { name: string; level?: string }[] }[];
+  groups: GemGroup[];
+  /** leveling stages (skill set + item set pairs); missing on builds imported by 1.0 */
+  stages?: BuildStage[];
 }
+export interface GemGroup { label: string; gems: { name: string; level?: string }[] }
+export interface BuildItem { slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[] }
+export interface BuildStage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[] }
 
 const offline = <T,>(): Promise<Result<T>> =>
   Promise.resolve({ ok: false, error: "disponível só no programa instalado" });

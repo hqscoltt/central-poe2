@@ -37,7 +37,7 @@ const useA = () => useContext(AppContext)!;
 const components = {
   home: HomePanel,
   site: SitePanel,
-  "t-leveling": () => { const a = useA(); return <LevelingPanel profile={a.profile} openUrl={a.openUrl} />; },
+  "t-leveling": () => { const a = useA(); return <LevelingPanel profile={a.profile} openUrl={a.openUrl} openPlan={a.openPlan} />; },
   "t-item": () => <ItemCheckPanel profile={useA().profile} />,
   "t-filter": () => <FilterPanel openUrl={useA().openUrl} />,
   "t-build": () => { const a = useA(); return <BuildPanel profile={a.profile} openUrl={a.openUrl} onUseClass={a.setClass} />; },
@@ -48,7 +48,7 @@ const TOOLS = [
   { id: "t-leveling", title: "Leveling", hint: "Onde você está no jogo", icon: MapPinned },
   { id: "t-item", title: "Esse item serve?", hint: "Confere para a sua classe", icon: ShieldCheck },
   { id: "t-filter", title: "Filtro de Loot", hint: "Instalar o NeverSink", icon: Funnel },
-  { id: "t-build", title: "Importar build", hint: "Gemas de uma build", icon: Import },
+  { id: "t-build", title: "Plano da build", hint: "O que buscar no seu nível", icon: Import },
   { id: "t-economy", title: "Economia", hint: "Preço das moedas", icon: TrendingUp },
 ];
 
@@ -188,6 +188,8 @@ export function App() {
           clearLayout();
         }
       }
+      // tabs saved by an older version keep their old names: use the current ones
+      for (const tl of TOOLS) e.api.getPanel(tl.id)?.api.setTitle(tl.title);
       if (!restored) {
         e.api.addPanel({ id: "home", title: "Início", component: "home", renderer: "always" });
       }
@@ -211,6 +213,7 @@ export function App() {
             openGuide,
             openUrl,
             editProfile: () => setEditing(true),
+            openPlan: () => open("t-build", "Plano da build", "t-build"),
             setClass: (classId: string, ascendancyId?: string) => {
               setProfile({ ...profile, classId, ascendancyId });
               apiRef.current?.getPanel("guide")?.api.close();

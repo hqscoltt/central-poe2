@@ -442,3 +442,32 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .prices .up { color: #9fd38a; }
 .prices .down { color: #e98d74; }
 .prices td svg { vertical-align: -2px; }
+/* build plan */
+.lvl-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.lvl-num { min-width: 52px; text-align: center; font: 700 30px var(--serif); color: var(--gold2); }
+.lvl-row input[type="range"] { flex: 1; min-width: 180px; accent-color: var(--gold); }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 12px; border: 1px solid var(--edge2); color: var(--muted); }
+.pill.on { color: #b9e0a5; border-color: #3f5a33; }
+.stage-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+.stage-chips .chip i { font-style: normal; opacity: .65; margin-left: 4px; }
+.chip.on { color: #1b1209; background: var(--gold); border-color: var(--gold2); }
+.gem.new { box-shadow: 0 0 0 1px #9fd38a; }
+.gem em, .build-item em { font-style: normal; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; padding: 0 5px; border-radius: 6px; background: #3f5a33; color: #d8f2c8; margin-left: 4px; }
+.item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+.build-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--edge2); border-radius: 4px; background: rgba(13, 10, 8, .7); min-width: 0; }
+.build-item.new { border-color: #3f5a33; }
+.build-item header { display: flex; flex-direction: column; gap: 1px; }
+.build-item header small { color: var(--muted); font-size: 11.5px; }
+.build-item header b { font: 700 15px var(--serif); overflow-wrap: anywhere; }
+.build-item .base { font-size: 12.5px; color: var(--text); opacity: .8; }
+.build-item .rar { font-size: 11.5px; color: var(--muted); }
+.r-unique header b { color: #e0913f; }
+.r-rare header b { color: #ecd977; }
+.r-magic header b { color: #9aa4ff; }
+.r-normal header b { color: #d8d0c2; }
+.mods { margin: 0; padding-left: 16px; font-size: 12px; color: #a9b8e8; }
+.mods li { margin: 1px 0; }
+.farm { margin: 0; font-size: 12.5px; color: var(--muted); }
+.farm .ok { color: #9fd38a; }
+.farm .no { color: #e98d74; }
+.farm svg { vertical-align: -2px; }

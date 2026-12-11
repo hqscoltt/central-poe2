@@ -254,27 +254,125 @@ async function economy(league?: string) {
 
 /* ================================================================ build import */
 
+const unxml = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, "&");
+
+interface GemGroup { label: string; gems: { name: string; level?: string }[] }
+interface BuildItem { slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[] }
+interface Stage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[] }
+
+const ACT_LEVEL: Record<string, number> = { "1": 1, "2": 15, "3": 28, "4": 40, "5": 50, "6": 55 };
+
+/** Level a stage starts at, read from titles like "Level 12-30", "Lvl 40", "Act 2", "Early", "Endgame". */
+function stageLevel(title: string): number | undefined {
+  const t = title.toLowerCase();
+  let m = t.match(/(?:lv?l|level|n[ií]vel)\.?\s*(\d{1,3})/) ?? t.match(/^\s*(\d{1,3})\s*(?:-|–|\+|a\s)/) ?? t.match(/\b(\d{1,3})\s*(?:-|–)\s*\d{1,3}\b/);
+  if (m) return Math.min(100, +m[1]);
+  if ((m = t.match(/\b(?:act|ato)\s*(\d)/))) return ACT_LEVEL[m[1]];
+  if (/interlude|interl[uú]dio/.test(t)) return 50;
+  if (/end\s*game|mapping|maps?\b|atlas|final/.test(t)) return 65;
+  if (/early|start|in[ií]cio|campaign|campanha|leveling/.test(t)) return 1;
+  if (/mid|meio/.test(t)) return 30;
+  return undefined;
+}
+
+const SLOT_ORDER = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3"];
+
+function parseItem(raw: string, slot: string): BuildItem | undefined {
+  const lines = unxml(raw.replace(/<[^>]+>/g, "")).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const rar = (lines[0] ?? "").match(/^Rarity:\s*(\w+)/i);
+  if (!rar) return undefined;
+  const rarity = rar[1].toUpperCase();
+  const two = rarity === "UNIQUE" || rarity === "RARE" || rarity === "RELIC";
+  const name = lines[1] ?? "?";
+  const base = two ? lines[2] ?? name : name;
+  let levelReq: number | undefined;
+  const mods: string[] = [];
+  let inMods = false;
+  for (const l of lines.slice(two ? 3 : 2)) {
+    const lr = l.match(/^(?:LevelReq|Requires Level|Level Requirement):?\s*(\d+)/i) ?? l.match(/^Requires:?\s*Level\s*(\d+)/i);
+    if (lr) { levelReq = +lr[1]; continue; }
+    if (/^Implicits:/i.test(l)) { inMods = true; continue; }
+    if (!inMods || /^[\w ]+:\s/.test(l) && !/^\+|^\d/.test(l)) continue;
+    const mod = l.replace(/\{[^}]*\}/g, "").trim();
+    if (mod) mods.push(mod);
+  }
+  return { slot, rarity, name, base, levelReq, mods: mods.slice(0, 8) };
+}
+
 function decodePob(code: string) {
   const clean = code.trim().replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
   const xml = zlib.inflateSync(Buffer.from(clean, "base64")).toString("utf8");
-  const attr = (tag: string, name: string) => (tag.match(new RegExp(`\\b${name}="([^"]*)"`)) ?? [])[1];
+  const attr = (tag: string, name: string) => {
+    const v = (tag.match(new RegExp(`\\b${name}="([^"]*)"`)) ?? [])[1];
+    return v === undefined ? undefined : unxml(v);
+  };
   const buildTag = (xml.match(/<Build\b[^>]*>/) ?? [""])[0];
-  const groups: { label: string; gems: { name: string; level?: string }[] }[] = [];
-  for (const m of xml.matchAll(/<Skill\b([^>]*)>([\s\S]*?)<\/Skill>/g)) {
-    if (attr(m[1], "enabled") === "false") continue;
-    const gems = [...m[2].matchAll(/<Gem\b([^>]*)\/?>/g)]
-      .filter((g) => attr(g[1], "enabled") !== "false")
-      .map((g) => ({ name: attr(g[1], "nameSpec") ?? attr(g[1], "skillId") ?? "?", level: attr(g[1], "level") }));
-    if (gems.length) groups.push({ label: attr(m[1], "label") ?? "", gems });
+
+  const readGroups = (body: string) => {
+    const groups: GemGroup[] = [];
+    for (const m of body.matchAll(/<Skill\b([^>]*)>([\s\S]*?)<\/Skill>/g)) {
+      if (attr(m[1], "enabled") === "false") continue;
+      const gems = [...m[2].matchAll(/<Gem\b([^>]*?)\/?>/g)]
+        .filter((g) => attr(g[1], "enabled") !== "false")
+        .map((g) => ({ name: attr(g[1], "nameSpec") || attr(g[1], "skillId") || "?", level: attr(g[1], "level") }));
+      if (gems.length) groups.push({ label: attr(m[1], "label") ?? "", gems });
+    }
+    return groups;
+  };
+
+  // skill sets (old builds have <Skill> straight under <Skills>)
+  const skillSets = [...xml.matchAll(/<SkillSet\b([^>]*)>([\s\S]*?)<\/SkillSet>/g)].map((m) => ({ title: attr(m[1], "title") ?? "", groups: readGroups(m[2]) }));
+  if (!skillSets.length) skillSets.push({ title: "", groups: readGroups(xml) });
+
+  // items and item sets
+  const items = new Map<string, string>();
+  for (const m of xml.matchAll(/<Item\b([^>]*)>([\s\S]*?)<\/Item>/g)) items.set(attr(m[1], "id") ?? "", m[2]);
+  const readSlots = (body: string) => {
+    const out: BuildItem[] = [];
+    for (const s of body.matchAll(/<Slot\b([^>]*?)\/?>/g)) {
+      const slot = attr(s[1], "name") ?? "";
+      const id = attr(s[1], "itemId") ?? "0";
+      if (id === "0" || !SLOT_ORDER.includes(slot)) continue;
+      const raw = items.get(id);
+      const it = raw && parseItem(raw, slot);
+      if (it) out.push(it);
+    }
+    return out.sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot));
+  };
+  const itemSets = [...xml.matchAll(/<ItemSet\b([^>]*)>([\s\S]*?)<\/ItemSet>/g)].map((m) => ({ title: attr(m[1], "title") ?? "", items: readSlots(m[2]) }));
+  if (!itemSets.length) itemSets.push({ title: "", items: readSlots(xml) });
+  const specs = [...xml.matchAll(/<Spec\b([^>]*)>/g)].map((m) => attr(m[1], "title") ?? "");
+
+  const n = Math.max(skillSets.length, itemSets.length);
+  const stages: Stage[] = [];
+  for (let i = 0; i < n; i++) {
+    const sk = skillSets[Math.min(i, skillSets.length - 1)];
+    const it = itemSets[Math.min(i, itemSets.length - 1)];
+    const title = (skillSets[i]?.title || itemSets[i]?.title || specs[i] || "").trim();
+    stages.push({ title: title || (n > 1 ? `Etapa ${i + 1}` : "Build"), minLevel: stageLevel(title), groups: sk.groups, items: it.items });
   }
+  // stages without a level in the title: spread them between their neighbours
+  const top = Math.max(+(attr(buildTag, "level") ?? 0) || 70, 2);
+  stages.forEach((s, i) => {
+    if (s.minLevel !== undefined) return;
+    const prev = [...stages.slice(0, i)].reverse().find((x) => x.minLevel !== undefined)?.minLevel ?? 1;
+    const nextIdx = stages.findIndex((x, j) => j > i && x.minLevel !== undefined);
+    const next = nextIdx >= 0 ? stages[nextIdx].minLevel! : top;
+    const gaps = (nextIdx >= 0 ? nextIdx : stages.length) - i + 1;
+    s.minLevel = i === 0 ? 1 : Math.round(prev + (next - prev) / gaps);
+    s.guessed = true;
+  });
+
+  const activeSkill = +(xml.match(/<Skills\b[^>]*\bactiveSkillSet="(\d+)"/)?.[1] ?? 1);
   return {
     className: attr(buildTag, "className"),
     ascendancy: attr(buildTag, "ascendClassName"),
     level: attr(buildTag, "level"),
-    groups,
+    groups: (skillSets[activeSkill - 1] ?? skillSets[0]).groups,
+    stages,
   };
 }
-
 async function importBuild(input: string) {
   const s = input.trim();
   let code = s;
