@@ -853,6 +853,12 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
   const info = useGemInfo(names);
   const old = new Set(prev?.groups.flatMap((g) => g.gems.map((x) => x.name)) ?? []);
   const [open, setOpen] = useState<string | null>(null);
+  const [tip, setTip] = useState<{ name: string; x: number; y: number } | null>(null);
+  /** hover handlers that show the gem card next to the mouse */
+  const hover = (name: string) => ({
+    onMouseMove: (e: React.MouseEvent) => setTip({ name, x: e.clientX, y: e.clientY }),
+    onMouseLeave: () => setTip(null),
+  });
   let unknown = 0;
   const groups = stage.groups
     .map((g) => ({ ...g, gems: g.gems.filter((x) => (x.name ? true : (unknown++, false))) }))
@@ -890,10 +896,10 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
         const isOpen = open === main.name;
         return (
           <div key={i} className={"skill" + (isOpen ? " open" : "")}>
-            <button className="skill-head" onClick={() => setOpen(isOpen ? null : main.name)} title={en ? "Click to see what changes at each level" : "Clique para ver o que muda em cada nível"}>
-              <GemPic src={mi?.icon ?? main.icon} alt={main.name} />
+            <button className="skill-head" onClick={() => setOpen(isOpen ? null : main.name)}>
+              <span className="tip-zone" {...hover(main.name)}><GemPic src={mi?.icon ?? main.icon} alt={main.name} /></span>
               <span className="skill-name">
-                <b>{main.name}</b> {newTag(main.name)}
+                <b className="tip-zone" {...hover(main.name)}>{main.name}</b> {newTag(main.name)}
                 <small className="tags">{mi?.tags.filter((t) => t !== "Support").slice(0, 4).map((t) => tagName(t, lang)).join(" · ")}</small>
               </span>
               {cur && <span className="gem-lv">{en ? "gem lv" : "gema nv"} <b>{cur.lv}</b></span>}
@@ -910,7 +916,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
               <div className="supports">
                 <small>{en ? "Supports:" : "Suportes:"}</small>
                 {grp.gems.slice(1).map((s, j) => (
-                  <span key={j} className={"gem" + (isNew(s.name) ? " new" : "")}>
+                  <span key={j} className={"gem" + (isNew(s.name) ? " new" : "")} {...hover(s.name)}>
                     <GemPic small src={info(s.name)?.icon ?? s.icon} alt={s.name} />
                     {s.name}
                   </span>
@@ -948,7 +954,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
               const tx = si ? gemText(si, lang) : undefined;
               return (
                 <div key={name} className="support-card">
-                  <div className="support-head">
+                  <div className="support-head tip-zone" {...hover(name)}>
                     <GemPic src={si?.icon ?? s.icon} alt={name} />
                     <span>
                       <b>{name}</b> {newTag(name)}
@@ -969,6 +975,34 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
           </div>
         </>
       )}
+      {tip && (() => {
+        const gi = info(tip.name);
+        const tx = gi ? gemText(gi, lang) : undefined;
+        const isSup = gi?.support ?? supports.has(tip.name);
+        const { cur } = gemLevels(tx?.levels ?? [], level);
+        const into = supports.get(tip.name)?.into;
+        const sups = groups.find((g) => g.gems[0].name === tip.name)?.gems.slice(1).map((x) => x.name);
+        return (
+          <Tip x={tip.x} y={tip.y} className="gem-tip">
+            <div className="gem-tip-head">
+              <GemPic src={gi?.icon} alt={tip.name} />
+              <span>
+                <b>{tip.name}</b>
+                <small>
+                  {isSup ? (en ? "Support gem" : "Gema de suporte") : (en ? "Skill gem" : "Gema de skill")}
+                  {gi?.tags.length ? " · " + gi.tags.filter((x) => x !== "Support").slice(0, 4).map((x) => tagName(x, lang)).join(", ") : ""}
+                </small>
+              </span>
+            </div>
+            <span>{tx?.desc || (en ? "No description yet (new in 1.0)." : "Ainda sem descrição (nova da versão 1.0).")}</span>
+            {(cur?.stats.length ? cur.stats : tx?.stats ?? []).slice(0, 6).map((s, i) => <span key={i} className="mod">{s}</span>)}
+            {cur && !isSup && <small>{en ? `Gem level ${cur.lv} at your level` : `Gema nível ${cur.lv} no seu nível`}</small>}
+            {into && <small>{en ? "Goes into" : "Vai em"}: {into.join(", ")}</small>}
+            {sups?.length ? <small>{en ? "Supports" : "Suportes"}: {sups.join(", ")}</small> : null}
+            {!isSup && <small className="dim">{en ? "Click the skill to see every level." : "Clique na skill para ver todos os níveis."}</small>}
+          </Tip>
+        );
+      })()}
       {unknown > 0 && <p className="hint">{en ? `+${unknown} new 1.0 gems the guide does not name yet.` : `+${unknown} gemas novas da versão 1.0 que o guia ainda não nomeia.`}</p>}
     </div>
   );
