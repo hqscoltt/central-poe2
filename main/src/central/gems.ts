@@ -1,4 +1,4 @@
-import { app } from "electron";
+import { app, net } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { cleanWiki, getJson, translate } from "./plans";
@@ -19,6 +19,20 @@ export interface GemInfo {
   levels: GemLevel[];
   /** the same text in English, as the wiki and the guides show it */
   en?: { desc: string; stats: string[]; levels: string[][] };
+  /** gem picture (poe2db), for gems the wiki has no picture of yet */
+  icon?: string;
+}
+
+/** The gem picture from poe2db (its page's preview image). */
+async function poe2dbIcon(name: string): Promise<string | undefined> {
+  try {
+    const res = await net.fetch(`https://poe2db.tw/us/${encodeURIComponent(name.replace(/ /g, "_"))}`, { headers: { "User-Agent": "Mozilla/5.0 central-poe2" } });
+    if (!res.ok) return undefined;
+    const m = (await res.text()).match(/og:image" content="(https:\/\/cdn\.poe2db\.tw\/image\/[^"]+)"/);
+    return m?.[1];
+  } catch {
+    return undefined;
+  }
 }
 
 type Row = Record<string, string | null>;
@@ -26,8 +40,16 @@ const API = "https://www.poe2wiki.net/w/api.php?action=cargoquery&format=json&li
 
 async function query(tables: string, join: string, fields: string, where: string, order = ""): Promise<Row[]> {
   const url = `${API}&tables=${tables}&join_on=${encodeURIComponent(join)}&fields=${encodeURIComponent(fields)}&where=${encodeURIComponent(where)}${order ? `&order_by=${encodeURIComponent(order)}` : ""}`;
-  const j = await getJson<{ cargoquery?: { title: Row }[] }>(url);
-  return (j.cargoquery ?? []).map((r) => r.title);
+  // the wiki answers "too many requests" when asked a lot: wait and ask again
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const j = await getJson<{ cargoquery?: { title: Row }[] }>(url);
+      return (j.cargoquery ?? []).map((r) => r.title);
+    } catch (e) {
+      if (attempt >= 4 || !/429|50\d/.test(String((e as Error).message))) throw e;
+      await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
+    }
+  }
 }
 const inList = (names: string[]) => names.map((n) => `"${n.replace(/"/g, '\\"')}"`).join(",");
 const lines = (s?: string | null) => (s ? cleanWiki(s.replace(/&lt;/g, "<").replace(/&gt;/g, ">")).split("\n").map((x) => x.trim()).filter(Boolean) : []);
@@ -37,9 +59,9 @@ async function translateLines(all: string[]): Promise<Map<string, string>> {
   const shapes = new Map<string, string>();
   for (const l of all) shapes.set(l.replace(/\d+(?:\.\d+)?/g, "#"), "");
   const keys = [...shapes.keys()];
-  for (let i = 0; i < keys.length; i += 25) {
-    const part = keys.slice(i, i + 25);
-    const pt = await translate(part);
+  for (let i = 0; i < keys.length; i += 20) {
+    const part = keys.slice(i, i + 20);
+    const pt = await translate(part, true);
     part.forEach((k, j) => shapes.set(k, pt[j]));
   }
   const out = new Map<string, string>();
@@ -91,7 +113,7 @@ async function fetchGems(names: string[]): Promise<GemInfo[]> {
   const gems = [...info.values()];
   const descPt = await (async () => {
     const out: string[] = [];
-    for (let i = 0; i < gems.length; i += 8) out.push(...(await translate(gems.slice(i, i + 8).map((g) => g.desc || "-"))));
+    for (let i = 0; i < gems.length; i += 6) out.push(...(await translate(gems.slice(i, i + 6).map((g) => g.desc || "-"), true)));
     return out;
   })();
   const tr = await translateLines(gems.flatMap((g) => [...g.stats, ...g.levels.flatMap((l) => l.stats)]));
@@ -103,10 +125,16 @@ async function fetchGems(names: string[]): Promise<GemInfo[]> {
     for (const l of g.levels) l.stats = l.stats.map((s) => tr.get(s) ?? s);
     g.levels.sort((a, b) => a.lv - b.lv);
   });
+  // pictures, a few at a time
+  for (let i = 0; i < gems.length; i += 4) {
+    const part = gems.slice(i, i + 4);
+    const got = await Promise.all(part.map((g) => poe2dbIcon(g.name)));
+    part.forEach((g, j) => (g.icon = got[j]));
+  }
   return gems;
 }
 
-const file = () => path.join(app.getPath("userData"), "gems-v2.json");
+const file = () => path.join(app.getPath("userData"), "gems-v4.json");
 let cache: Record<string, GemInfo & { at: number }> | undefined;
 
 export async function gemInfo(names: string[]): Promise<Record<string, GemInfo>> {
@@ -118,21 +146,36 @@ export async function gemInfo(names: string[]): Promise<Record<string, GemInfo>>
     }
   }
   const c = cache!;
-  const fresh = (n: string) => c[n] && (!c[n].name || c[n].en) && Date.now() - c[n].at < 7 * 24 * 3600_000;
+  const fresh = (n: string) => c[n] && (!c[n].name || c[n].en) && Date.now() - c[n].at < (c[n].name ? 7 : 1) * 24 * 3600_000;
   const missing = [...new Set(names.filter(Boolean))].filter((n) => !fresh(n));
+  let failed = false;
   if (missing.length) {
     try {
       const got = await fetchGems(missing);
       const now = Date.now();
       for (const g of got) c[g.name] = { ...g, at: now };
       // remember the ones the wiki does not know yet, to not ask every time
-      for (const n of missing) if (!c[n]) c[n] = { name: "", support: false, tags: [], desc: "", stats: [], levels: [], at: now };
+      // gems the wiki does not know yet: keep at least the picture from poe2db
+      for (const n of missing) {
+        if (c[n]) continue;
+        const pic = await poe2dbIcon(n);
+        c[n] = pic
+          ? { name: n, support: /support/i.test(n), tags: [], desc: "", stats: [], levels: [], icon: pic, en: { desc: "", stats: [], levels: [] }, at: now }
+          : { name: "", support: false, tags: [], desc: "", stats: [], levels: [], at: now };
+      }
       fs.writeFileSync(file(), JSON.stringify(c));
-    } catch {
-      /* show what we have */
+    } catch (e) {
+      failed = true;
+      // show what we have; keep the reason for support
+      try {
+        fs.writeFileSync(path.join(app.getPath("userData"), "gems-error.txt"), `${new Date().toISOString()} ${(e as Error)?.stack ?? e}\n`);
+      } catch {
+        /* nothing */
+      }
     }
   }
   const out: Record<string, GemInfo> = {};
   for (const n of names) if (c[n]?.name) out[n] = c[n];
+  if (failed && names.some((n) => n && !c[n])) throw new Error("a wiki está ocupada; tento de novo em instantes");
   return out;
 }

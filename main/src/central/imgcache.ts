@@ -8,7 +8,7 @@ import { app, protocol } from "electron";
  * The wiki refuses images asked for by a local page, so the main process
  * downloads each icon once and keeps it on disk.
  */
-const ALLOWED = /^https:\/\/((www\.)?poe2wiki\.net\/|raw\.githubusercontent\.com\/PathOfBuildingCommunity\/PathOfBuilding-PoE2\/)/i;
+const ALLOWED = /^https:\/\/((www\.)?poe2wiki\.net\/|raw\.githubusercontent\.com\/PathOfBuildingCommunity\/PathOfBuilding-PoE2\/|cdn\.poe2db\.tw\/image\/)/i;
 let done = false;
 
 export function enableImageCache() {

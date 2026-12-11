@@ -1,4 +1,4 @@
-import { app } from "electron";
+import { app, net } from "electron";
 import fs from "fs";
 import path from "path";
 
@@ -108,18 +108,41 @@ function embedNames(root: unknown, map = new Map<string, string>(), items = new 
   return { map, items };
 }
 
-export async function translate(texts: string[]): Promise<string[]> {
+/**
+ * English to Portuguese. The text goes in the request body (long texts do not fit
+ * in a link) and a busy answer is tried again. With strict, a failure throws
+ * instead of quietly giving the English back, so it is not saved as Portuguese.
+ */
+export async function translate(texts: string[], strict = false): Promise<string[]> {
   if (!texts.length) return texts;
   const SEP = "\n⁂\n";
-  try {
-    const q = texts.join(SEP);
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=${encodeURIComponent(q)}`;
-    const j = await getJson<[[string, string][]]>(url);
-    const out = j[0].map((p) => p[0]).join("").split(/\s*⁂\s*/);
-    return out.length === texts.length ? out.map((s) => s.trim()) : texts;
-  } catch {
-    return texts;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await net.fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "User-Agent": "central-poe2" },
+        body: "q=" + encodeURIComponent(texts.join(SEP)),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = (await res.json()) as [[string, string][]];
+      const out = j[0].map((p) => p[0]).join("").split(/\s*⁂\s*/);
+      if (out.length === texts.length) return out.map((s) => s.trim());
+      if (texts.length > 1) {
+        // the separator got lost: translate one by one
+        const one: string[] = [];
+        for (const x of texts) one.push((await translate([x], strict))[0]);
+        return one;
+      }
+      throw new Error("tradução incompleta");
+    } catch (e) {
+      if (attempt === 2) {
+        if (strict) throw e;
+        return texts;
+      }
+      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+    }
   }
+  return texts;
 }
 
 const ACT_LEVEL: Record<string, number> = { "1": 1, "2": 15, "3": 28, "4": 40 };

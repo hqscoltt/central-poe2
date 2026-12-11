@@ -11,7 +11,7 @@ import {
 
 /** Wiki and Path of Building art goes through the Central's own image cache. */
 export const icon = (u?: string) =>
-  u && /^https:\/\/((www\.)?poe2wiki\.net\/|raw\.githubusercontent\.com\/PathOfBuildingCommunity\/)/i.test(u) ? `cimg://i/${encodeURIComponent(u)}` : u;
+  u && /^https:\/\/((www\.)?poe2wiki\.net\/|raw\.githubusercontent\.com\/PathOfBuildingCommunity\/|cdn\.poe2db\.tw\/image\/)/i.test(u) ? `cimg://i/${encodeURIComponent(u)}` : u;
 
 /** What the game log says right now (area, character, level). */
 export function useGame() {
@@ -784,19 +784,36 @@ export const tradeUrl = (it: BuildItem) => {
 const gemCache = new Map<string, GemInfo | null>();
 function useGemInfo(names: string[]) {
   const [, bump] = useState(0);
+  const [retry, setRetry] = useState(0);
   const key = names.join("|");
   useEffect(() => {
     const missing = names.filter((n) => n && !gemCache.has(n));
     if (!missing.length) return;
-    missing.forEach((n) => gemCache.set(n, null));
+    missing.forEach((n) => (gemCache.set(n, null), pending.add(n)));
     bridge.gems(missing).then((r) => {
+      missing.forEach((n) => pending.delete(n));
       if (r.ok) for (const n of missing) gemCache.set(n, r.data[n] ?? null);
-      else missing.forEach((n) => gemCache.delete(n));
+      else {
+        missing.forEach((n) => gemCache.delete(n));
+        setTimeout(() => setRetry((x) => x + 1), 30000); // the wiki was busy: ask again soon
+      }
       bump((x) => x + 1);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return (n: string) => gemCache.get(n) ?? undefined;
+  }, [key, retry]);
+  const get = (n: string) => gemCache.get(n) ?? undefined;
+  /** true once the Central asked and the wiki had nothing */
+  get.none = (n: string) => gemCache.has(n) && gemCache.get(n) === null && !pending.has(n);
+  return get;
+}
+const pending = new Set<string>();
+
+/** Gem picture; if it fails, a plain gem dot instead of an empty gap. */
+function GemPic({ src, alt, small }: { src?: string; alt: string; small?: boolean }) {
+  const [bad, setBad] = useState(false);
+  useEffect(() => setBad(false), [src]);
+  if (!src || bad) return <span className={"gem-dot" + (small ? " small" : "")} title={alt} />;
+  return <img src={icon(src)} alt="" title={alt} className={small ? "small" : ""} onError={() => setBad(true)} />;
 }
 
 /** The gem text in the chosen language. */
@@ -874,7 +891,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
         return (
           <div key={i} className={"skill" + (isOpen ? " open" : "")}>
             <button className="skill-head" onClick={() => setOpen(isOpen ? null : main.name)} title={en ? "Click to see what changes at each level" : "Clique para ver o que muda em cada nível"}>
-              {main.icon ? <img src={icon(main.icon)} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} /> : <span className="gem-dot" />}
+              <GemPic src={mi?.icon ?? main.icon} alt={main.name} />
               <span className="skill-name">
                 <b>{main.name}</b> {newTag(main.name)}
                 <small className="tags">{mi?.tags.filter((t) => t !== "Support").slice(0, 4).map((t) => tagName(t, lang)).join(" · ")}</small>
@@ -882,7 +899,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
               {cur && <span className="gem-lv">{en ? "gem lv" : "gema nv"} <b>{cur.lv}</b></span>}
               <ChevronDown size={15} className="chev" />
             </button>
-            {tx ? <p className="skill-desc">{tx.desc}</p> : <p className="skill-desc dim">{en ? "Looking up what this skill does…" : "Buscando o que esta skill faz…"}</p>}
+            {tx ? (tx.desc ? <p className="skill-desc">{tx.desc}</p> : <p className="skill-desc dim">{en ? "The wiki does not describe this skill yet (new in 1.0)." : "A wiki ainda não tem a descrição desta skill (nova da versão 1.0)."}</p>) : <p className="skill-desc dim">{info.none(main.name) ? (en ? "No description of this skill yet (new in 1.0)." : "Ainda não há descrição desta skill (nova da versão 1.0).") : en ? "Looking up what this skill does…" : "Buscando o que esta skill faz…"}</p>}
             {cur && cur.stats.length > 0 && (
               <p className="skill-now">
                 <b>{en ? "At your level:" : "No seu nível:"}</b> {cur.stats.join(" · ")}
@@ -894,7 +911,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
                 <small>{en ? "Supports:" : "Suportes:"}</small>
                 {grp.gems.slice(1).map((s, j) => (
                   <span key={j} className={"gem" + (isNew(s.name) ? " new" : "")}>
-                    {s.icon && <img src={icon(s.icon)} alt="" onError={(e) => (e.currentTarget.style.display = "none")} />}
+                    <GemPic small src={info(s.name)?.icon ?? s.icon} alt={s.name} />
                     {s.name}
                   </span>
                 ))}
@@ -932,7 +949,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
               return (
                 <div key={name} className="support-card">
                   <div className="support-head">
-                    {s.icon ? <img src={icon(s.icon)} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} /> : <span className="gem-dot" />}
+                    <GemPic src={si?.icon ?? s.icon} alt={name} />
                     <span>
                       <b>{name}</b> {newTag(name)}
                       <small>{en ? "goes into" : "vai em"}: {s.into.join(", ")}</small>

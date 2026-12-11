@@ -778,4 +778,5 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .focus.k-def.top { color: #b9e0a5; border-color: #3f5a33; }
 .focus.k-dmg.top { color: #f2b08a; border-color: #7a3a2a; }
 .focus-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 5px; color: var(--text); }
-.focus-list b { color: var(--gold2); }
+.focus-list b { color: var(--gold2); }.gem-dot.small { width: 16px; height: 16px; display: inline-block; vertical-align: -3px; }
+.supports .gem img.small { width: 18px; height: 18px; }
