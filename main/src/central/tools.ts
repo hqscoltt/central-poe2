@@ -1,8 +1,11 @@
+import readline from "node:readline";
 // Central PoE2 tools that need Node or the network: game log, loot filter,
 // prices, build import. Everything here only reads public data or the game's
 // own log file; nothing touches the game process.
 import { classPlan } from "./plans";
 import { passiveTree } from "./tree";
+import { gemInfo } from "./gems";
+import { accountCharacter, accountCharacters, accountLogin, accountLogout, accountStatus } from "./account";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -25,6 +28,7 @@ async function getText(url: string): Promise<string> {
 
 const store = jsonStore<{
   logPath?: string;
+  chars?: Record<string, GameChar>;
   filter?: { file: string; tag: string; installedAt: number; auto: boolean };
 }>("central-tools.json", {});
 
@@ -39,7 +43,10 @@ export interface GameState {
   charClass?: string;
   charLevel?: number;
   updatedAt?: number;
+  /** every character seen leveling in the log, most recent first */
+  characters?: GameChar[];
 }
+export interface GameChar { name: string; cls: string; level: number; at: number }
 
 function steamLibraries(): string[] {
   const roots = ["C:\\Program Files (x86)\\Steam", "C:\\Program Files\\Steam"];
@@ -92,27 +99,62 @@ export class GameLog extends EventEmitter {
       if (f) this.attach(f);
       return;
     }
-    let size: number;
+    let st: fs.Stats;
     try {
-      size = fs.statSync(this.file).size;
+      st = fs.statSync(this.file);
     } catch {
       return;
     }
-    if (size < this.pos) this.pos = 0; // log was cleared
-    if (size === this.pos) return;
-    this.readRange(this.pos, size);
-    this.pos = size;
+    // log cleared or made again by the game: read it from the start
+    if (st.size < this.pos || (this.birth && st.birthtimeMs !== this.birth)) this.pos = 0;
+    this.birth = st.birthtimeMs;
+    if (st.size === this.pos) return;
+    try {
+      this.pos = this.readRange(this.pos, st.size);
+    } catch {
+      this.pos = st.size; // never get stuck on a bad piece of the log
+    }
+  }
+  private birth = 0;
+
+  private chars: Record<string, GameChar> = { ...(store.read().chars ?? {}) };
+  private charsDirty = false;
+  private noteChar(name: string, cls: string, level: number, at: number) {
+    const old = this.chars[name];
+    if (old && old.at > at) return;
+    this.chars[name] = { name, cls, level, at };
+    this.charsDirty = true;
+    this.state.characters = Object.values(this.chars).sort((a, b) => b.at - a.at);
+  }
+  private saveChars() {
+    if (!this.charsDirty) return;
+    this.charsDirty = false;
+    store.update({ chars: this.chars });
+  }
+
+  /** Finds every character in the whole log (only level-up lines), without blocking. */
+  private scanAll(file: string) {
+    const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
+    rl.on("line", (line) => {
+      if (line.includes(" is now level ")) this.parse(line);
+    });
+    rl.on("close", () => {
+      this.saveChars();
+      this.emit("change", this.state);
+    });
+    rl.on("error", () => undefined);
   }
 
   attach(file: string | undefined) {
     this.file = file;
-    this.state = { found: !!file, logPath: file };
+    this.state = { found: !!file, logPath: file, characters: Object.values(this.chars).sort((a, b) => b.at - a.at) };
     if (file) {
       try {
         const size = fs.statSync(file).size;
         // the last part of the log is enough to know where the player is now
-        this.readRange(Math.max(0, size - 512 * 1024), size);
-        this.pos = size;
+        this.pos = this.readRange(Math.max(0, size - 512 * 1024), size);
+        this.birth = fs.statSync(file).birthtimeMs;
+        this.scanAll(file);
       } catch {
         this.state.found = false;
       }
@@ -120,17 +162,28 @@ export class GameLog extends EventEmitter {
     this.emit("change", this.state);
   }
 
-  private readRange(from: number, to: number) {
+  /** Reads whole lines only; returns where the next read starts (a half-written last line waits). */
+  private readRange(from: number, to: number): number {
     const fd = fs.openSync(this.file!, "r");
     try {
       const buf = Buffer.alloc(to - from);
       fs.readSync(fd, buf, 0, buf.length, from);
+      const end = buf.lastIndexOf(10);
+      if (end < 0) return from;
       let changed = false;
-      for (const line of buf.toString("utf8").split(/\r?\n/)) changed = this.parse(line) || changed;
+      for (const line of buf.subarray(0, end).toString("utf8").split(/\r?\n/)) {
+        try {
+          changed = this.parse(line) || changed;
+        } catch {
+          /* skip a strange line */
+        }
+      }
       if (changed) {
+        this.saveChars();
         this.state.updatedAt = Date.now();
         this.emit("change", this.state);
       }
+      return from + end + 1;
     } finally {
       fs.closeSync(fd);
     }
@@ -147,8 +200,14 @@ export class GameLog extends EventEmitter {
       this.state.zone = m[1];
       return true;
     }
-    m = line.match(/\] : (\S+) \(([^)]+)\) is now level (\d+)/);
+    m = line.match(/^(\d{4})\/(\d\d)\/(\d\d) (\d\d):(\d\d):(\d\d).*\] : (\S+) \(([^)]+)\) is now level (\d+)/);
     if (m) {
+      const at = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+      this.noteChar(m[7], m[8], Number(m[9]), at);
+      const latest = this.state.characters?.[0];
+      // older lines (from the full scan) only fill the character list
+      if (this.chars[m[7]]?.at !== at || (latest && latest.name !== m[7])) return true;
+      m = [m[0], m[7], m[8], m[9]] as unknown as RegExpMatchArray;
       this.state.charName = m[1];
       this.state.charClass = m[2];
       this.state.charLevel = Number(m[3]);
@@ -433,9 +492,15 @@ export class CentralTools {
       return filterStatus();
     });
     handle("central:economy", (league?: string) => economy(league));
+    handle("central:gems", (names: string[]) => gemInfo(Array.isArray(names) ? names.slice(0, 200).map(String) : []));
     handle("central:build-import", (text: string) => importBuild(text));
     handle("central:class-plan", (classId: string, force?: boolean) => classPlan(classId, !!force));
     handle("central:tree", () => passiveTree());
+    handle("central:account", () => accountStatus());
+    handle("central:account-login", () => accountLogin(this.win?.()));
+    handle("central:account-logout", () => accountLogout());
+    handle("central:account-chars", () => accountCharacters());
+    handle("central:account-char", (name: string) => accountCharacter(String(name)));
   }
 
   attach(getWin: () => BrowserWindow | undefined) {

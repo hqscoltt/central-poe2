@@ -8,7 +8,7 @@ import { app, protocol } from "electron";
  * The wiki refuses images asked for by a local page, so the main process
  * downloads each icon once and keeps it on disk.
  */
-const ALLOWED = /^https:\/\/(www\.)?poe2wiki\.net\//i;
+const ALLOWED = /^https:\/\/((www\.)?poe2wiki\.net\/|raw\.githubusercontent\.com\/PathOfBuildingCommunity\/PathOfBuilding-PoE2\/)/i;
 let done = false;
 
 export function enableImageCache() {
@@ -19,9 +19,11 @@ export function enableImageCache() {
   protocol.handle("cimg", async (req) => {
     const remote = decodeURIComponent(new URL(req.url).pathname.replace(/^\//, ""));
     if (!ALLOWED.test(remote)) return new Response(null, { status: 403 });
-    const file = path.join(dir, crypto.createHash("sha1").update(remote).digest("hex") + ".png");
+    const ext = /\.webp$/i.test(remote) ? "webp" : "png";
+    const type = `image/${ext}`;
+    const file = path.join(dir, crypto.createHash("sha1").update(remote).digest("hex") + "." + ext);
     try {
-      return new Response(await fs.promises.readFile(file), { headers: { "content-type": "image/png" } });
+      return new Response(await fs.promises.readFile(file), { headers: { "content-type": type } });
     } catch {
       /* not cached yet */
     }
@@ -30,7 +32,7 @@ export function enableImageCache() {
       if (!r.ok) return new Response(null, { status: r.status });
       const buf = Buffer.from(await r.arrayBuffer());
       fs.promises.writeFile(file, buf).catch(() => {});
-      return new Response(buf, { headers: { "content-type": r.headers.get("content-type") ?? "image/png" } });
+      return new Response(buf, { headers: { "content-type": type } });
     } catch {
       return new Response(null, { status: 502 });
     }

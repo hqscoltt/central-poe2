@@ -33,7 +33,7 @@ const SLOT: Record<string, string> = {
 export interface PlanGem { name: string; level?: string; icon?: string }
 export interface PlanItem {
   slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[];
-  icon?: string; dropLevel?: number; dropText?: string; note?: string; runes?: string[];
+  icon?: string; dropLevel?: number; dropText?: string; note?: string; noteEn?: string; runes?: string[];
 }
 export interface PlanStage { title: string; minLevel?: number; guessed?: boolean; groups: { label: string; gems: PlanGem[] }[]; items: PlanItem[]; passives?: number[] }
 export interface ClassPlan {
@@ -46,13 +46,13 @@ export interface ClassPlan {
 
 /* ------------------------------------------------------------------ helpers */
 
-const getJson = async <T>(url: string): Promise<T> => {
+export const getJson = async <T>(url: string): Promise<T> => {
   const r = await fetch(url, { headers: UA });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return (await r.json()) as T;
 };
 
-const cleanWiki = (s: string) =>
+export const cleanWiki = (s: string) =>
   s
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
     .replace(/<br\s*\/?>/gi, "\n")
@@ -108,7 +108,7 @@ function embedNames(root: unknown, map = new Map<string, string>(), items = new 
   return { map, items };
 }
 
-async function translate(texts: string[]): Promise<string[]> {
+export async function translate(texts: string[]): Promise<string[]> {
   if (!texts.length) return texts;
   const SEP = "\n⁂\n";
   try {
@@ -296,7 +296,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
   // slot tips in Portuguese
   const pt = await translate(notes);
   const ptOf = new Map(notes.map((n, i) => [n, pt[i] ?? n]));
-  for (const s of stages) for (const it of s.items) if (it.note) it.note = ptOf.get(it.note) ?? it.note;
+  for (const s of stages) for (const it of s.items) if (it.note) { it.noteEn = it.note; it.note = ptOf.get(it.note) ?? it.note; }
 
   const first = data.profiles[0];
   return {

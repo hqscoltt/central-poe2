@@ -75,10 +75,10 @@ function UpdateBox({ update, version }: { update: UpdateState; version: string }
   );
 }
 
-function Item({ n }: { n: CentralNotification }) {
+function Item({ n, fresh }: { n: CentralNotification; fresh: boolean }) {
   const Icon = KIND_ICON[n.kind];
   return (
-    <div className={"notif" + (n.read ? "" : " unread")}>
+    <div className={"notif" + (fresh ? " unread" : "")}>
       <span className="notif-ico"><Icon size={16} strokeWidth={1.5} /></span>
       <div className="notif-body">
         <small>{KIND_LABEL[n.kind]} · {when(n.date)}</small>
@@ -97,6 +97,8 @@ function Item({ n }: { n: CentralNotification }) {
 export function NotificationBell() {
   const state = useNotifyState();
   const [open, setOpen] = useState(false);
+  // what was new when the panel opened keeps its mark until it closes
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
   const ref = useRef<HTMLDivElement>(null);
   const unread = state.items.filter((n) => !n.read).length + (state.update.state === "ready" ? 1 : 0);
 
@@ -110,7 +112,10 @@ export function NotificationBell() {
   }, [open]);
 
   const toggle = () => {
-    if (open) bridge.markAllRead();
+    if (!open) {
+      setFresh(new Set(state.items.filter((n) => !n.read).map((n) => n.id)));
+      bridge.markAllRead();
+    }
     setOpen(!open);
   };
 
@@ -135,7 +140,7 @@ export function NotificationBell() {
           <UpdateBox update={state.update} version={state.version} />
           <div className="notif-list">
             {state.items.length === 0 && <p className="empty">Nada novo por enquanto.</p>}
-            {state.items.map((n) => <Item key={n.id} n={n} />)}
+            {state.items.map((n) => <Item key={n.id} n={n} fresh={fresh.has(n.id)} />)}
           </div>
           <footer>
             <label className="switch">

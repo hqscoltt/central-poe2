@@ -120,11 +120,34 @@ interface CentralBridge {
   importBuild(text: string): Promise<Result<ImportedBuild>>;
   classPlan(classId: string, force?: boolean): Promise<Result<ImportedBuild>>;
   passiveTree(): Promise<Result<PassiveTree>>;
+  gems(names: string[]): Promise<Result<Record<string, GemInfo>>>;
+  account(): Promise<Result<AccountStatus>>;
+  accountLogin(): Promise<Result<AccountStatus>>;
+  accountLogout(): Promise<Result<AccountStatus>>;
+  accountChars(): Promise<Result<AccountChar[]>>;
+  accountChar(name: string): Promise<Result<{ items: BuildItem[]; gems: AccountGem[] }>>;
 }
 
-/** [id, x, y, kind, name, stats, ascendancy]: kind s start, k keystone, n notable, j jewel, a attribute, o normal */
-export type TreeNode = [number, number, number, string, string, string[], string?];
-export interface PassiveTree { version: string; nodes: TreeNode[]; edges: [number, number][]; starts: Record<string, number>; bounds: [number, number, number, number] }
+export interface GemInfo { name: string; support: boolean; tags: string[]; desc: string; stats: string[]; levels: { lv: number; req: number; stats: string[] }[]; en?: { desc: string; stats: string[]; levels: string[][] } }
+export interface GameChar { name: string; cls: string; level: number; at: number }
+export interface AccountStatus { linked: boolean; name?: string }
+export interface AccountChar { name: string; cls: string; level: number; league?: string; current?: boolean }
+export interface AccountGem { name: string; icon?: string; level?: number; support: boolean }
+
+/** [id, x, y, kind, name, stats, ascendancy, icon]: kind s start, k keystone, n notable, j jewel, a attribute, o normal */
+export type TreeNode = [number, number, number, string, string, string[], string | null, number];
+/** straight [a, b] or arc [a, b, cx, cy, r, ccw] */
+export type TreeEdge = number[];
+export type Sprite = [number, number, number, number];
+export interface TreeArt {
+  base: string;
+  icons: Sprite[];
+  frames: Record<string, Sprite>;
+  center: Sprite;
+  tile: Sprite;
+  classes: Record<string, { file: string; sprite: Sprite; x: number; y: number; half: number }>;
+}
+export interface PassiveTree { version: string; nodes: TreeNode[]; edges: TreeEdge[]; starts: Record<string, number>; bounds: [number, number, number, number]; art: TreeArt }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -137,6 +160,7 @@ export interface GameState {
   charClass?: string;
   charLevel?: number;
   updatedAt?: number;
+  characters?: GameChar[];
 }
 
 export interface FilterStatus {
@@ -168,7 +192,7 @@ export interface ImportedBuild {
 export interface GemGroup { label: string; gems: { name: string; level?: string; icon?: string }[] }
 export interface BuildItem {
   slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[];
-  icon?: string; dropLevel?: number; dropText?: string; note?: string; runes?: string[];
+  icon?: string; dropLevel?: number; dropText?: string; note?: string; noteEn?: string; runes?: string[];
 }
 export interface BuildStage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[]; passives?: number[] }
 
@@ -216,6 +240,12 @@ export const bridge: CentralBridge = {
   importBuild: (t) => window.central?.importBuild(t) ?? offline(),
   classPlan: (c, f) => window.central?.classPlan(c, f) ?? offline(),
   passiveTree: () => window.central?.passiveTree() ?? offline(),
+  gems: (n) => window.central?.gems?.(n) ?? offline(),
+  account: () => window.central?.account?.() ?? offline(),
+  accountLogin: () => window.central?.accountLogin?.() ?? offline(),
+  accountLogout: () => window.central?.accountLogout?.() ?? offline(),
+  accountChars: () => window.central?.accountChars?.() ?? offline(),
+  accountChar: (n) => window.central?.accountChar?.(n) ?? offline(),
 };
 
 export function useNotifyState() {

@@ -1,0 +1,138 @@
+import { app } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+import { cleanWiki, getJson, translate } from "./plans";
+
+/**
+ * What each gem does, from the PoE2 wiki, in Portuguese.
+ * In PoE2 every skill is a gem: a skill gem gives the skill, support gems
+ * go into it and change how it works. The gem level the character can use
+ * grows with the character level.
+ */
+export interface GemLevel { lv: number; req: number; stats: string[] }
+export interface GemInfo {
+  name: string;
+  support: boolean;
+  tags: string[];
+  desc: string;
+  stats: string[];
+  levels: GemLevel[];
+  /** the same text in English, as the wiki and the guides show it */
+  en?: { desc: string; stats: string[]; levels: string[][] };
+}
+
+type Row = Record<string, string | null>;
+const API = "https://www.poe2wiki.net/w/api.php?action=cargoquery&format=json&limit=500";
+
+async function query(tables: string, join: string, fields: string, where: string, order = ""): Promise<Row[]> {
+  const url = `${API}&tables=${tables}&join_on=${encodeURIComponent(join)}&fields=${encodeURIComponent(fields)}&where=${encodeURIComponent(where)}${order ? `&order_by=${encodeURIComponent(order)}` : ""}`;
+  const j = await getJson<{ cargoquery?: { title: Row }[] }>(url);
+  return (j.cargoquery ?? []).map((r) => r.title);
+}
+const inList = (names: string[]) => names.map((n) => `"${n.replace(/"/g, '\\"')}"`).join(",");
+const lines = (s?: string | null) => (s ? cleanWiki(s.replace(/&lt;/g, "<").replace(/&gt;/g, ">")).split("\n").map((x) => x.trim()).filter(Boolean) : []);
+
+/** Translates text that has numbers by translating its shape ("Deals # to # Fire Damage") once. */
+async function translateLines(all: string[]): Promise<Map<string, string>> {
+  const shapes = new Map<string, string>();
+  for (const l of all) shapes.set(l.replace(/\d+(?:\.\d+)?/g, "#"), "");
+  const keys = [...shapes.keys()];
+  for (let i = 0; i < keys.length; i += 25) {
+    const part = keys.slice(i, i + 25);
+    const pt = await translate(part);
+    part.forEach((k, j) => shapes.set(k, pt[j]));
+  }
+  const out = new Map<string, string>();
+  for (const l of all) {
+    const nums = l.match(/\d+(?:\.\d+)?/g) ?? [];
+    const pt = shapes.get(l.replace(/\d+(?:\.\d+)?/g, "#")) ?? "";
+    const holes = (pt.match(/#/g) ?? []).length;
+    let k = 0;
+    out.set(l, pt && holes === nums.length ? pt.replace(/#/g, () => nums[k++]) : l);
+  }
+  return out;
+}
+
+async function fetchGems(names: string[]): Promise<GemInfo[]> {
+  const info = new Map<string, GemInfo>();
+  for (let i = 0; i < names.length; i += 30) {
+    const part = names.slice(i, i + 30);
+    const rows = await query(
+      "items,skill_gems",
+      "items._pageID=skill_gems._pageID",
+      "items.name=name,skill_gems.gem_description=d,skill_gems.gem_tags=tags",
+      `items.name IN (${inList(part)})`,
+    );
+    for (const r of rows) {
+      if (!r.name || info.has(r.name)) continue;
+      const tags = (r.tags ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+      info.set(r.name, { name: r.name, support: tags.includes("Support"), tags, desc: lines(r.d).join(" "), stats: [], levels: [] });
+    }
+    const skills = await query("items,skill", "items._pageID=skill._pageID", "items.name=name,skill.stat_text=st", `items.name IN (${inList(part)})`);
+    for (const r of skills) if (r.name && info.get(r.name) && !info.get(r.name)!.stats.length) info.get(r.name)!.stats = lines(r.st);
+  }
+  const actives = [...info.values()].filter((g) => !g.support).map((g) => g.name);
+  for (let i = 0; i < actives.length; i += 12) {
+    const part = actives.slice(i, i + 12);
+    const rows = await query(
+      "items,skill_levels",
+      "items._pageID=skill_levels._pageID",
+      "items.name=name,skill_levels.level=lv,skill_levels.level_requirement=req,skill_levels.stat_text=st",
+      `items.name IN (${inList(part)}) AND skill_levels.level > 0`,
+      "skill_levels.level",
+    );
+    for (const r of rows) {
+      const g = r.name ? info.get(r.name) : undefined;
+      if (g) g.levels.push({ lv: Number(r.lv), req: Number(r.req ?? 0), stats: lines(r.st) });
+    }
+  }
+
+  // Portuguese
+  const gems = [...info.values()];
+  const descPt = await (async () => {
+    const out: string[] = [];
+    for (let i = 0; i < gems.length; i += 8) out.push(...(await translate(gems.slice(i, i + 8).map((g) => g.desc || "-"))));
+    return out;
+  })();
+  const tr = await translateLines(gems.flatMap((g) => [...g.stats, ...g.levels.flatMap((l) => l.stats)]));
+  gems.forEach((g, i) => {
+    g.levels.sort((a, b) => a.lv - b.lv);
+    g.en = { desc: g.desc, stats: [...g.stats], levels: g.levels.map((l) => [...l.stats]) };
+    if (g.desc) g.desc = descPt[i] ?? g.desc;
+    g.stats = g.stats.map((s) => tr.get(s) ?? s);
+    for (const l of g.levels) l.stats = l.stats.map((s) => tr.get(s) ?? s);
+    g.levels.sort((a, b) => a.lv - b.lv);
+  });
+  return gems;
+}
+
+const file = () => path.join(app.getPath("userData"), "gems-v2.json");
+let cache: Record<string, GemInfo & { at: number }> | undefined;
+
+export async function gemInfo(names: string[]): Promise<Record<string, GemInfo>> {
+  if (!cache) {
+    try {
+      cache = JSON.parse(fs.readFileSync(file(), "utf8"));
+    } catch {
+      cache = {};
+    }
+  }
+  const c = cache!;
+  const fresh = (n: string) => c[n] && (!c[n].name || c[n].en) && Date.now() - c[n].at < 7 * 24 * 3600_000;
+  const missing = [...new Set(names.filter(Boolean))].filter((n) => !fresh(n));
+  if (missing.length) {
+    try {
+      const got = await fetchGems(missing);
+      const now = Date.now();
+      for (const g of got) c[g.name] = { ...g, at: now };
+      // remember the ones the wiki does not know yet, to not ask every time
+      for (const n of missing) if (!c[n]) c[n] = { name: "", support: false, tags: [], desc: "", stats: [], levels: [], at: now };
+      fs.writeFileSync(file(), JSON.stringify(c));
+    } catch {
+      /* show what we have */
+    }
+  }
+  const out: Record<string, GemInfo> = {};
+  for (const n of names) if (c[n]?.name) out[n] = c[n];
+  return out;
+}

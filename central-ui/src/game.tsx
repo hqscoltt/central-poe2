@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, Crosshair, Gem, MapPinned, Minus, Network, Plus, Search, Sparkles, X, XCircle } from "lucide-react";
+import { AlertTriangle, ChevronDown, Crosshair, Gem, Info, MapPinned, Minus, Network, Plus, Search, ShieldCheck, Sparkles, UserRound, X, XCircle, CheckCircle2 } from "lucide-react";
 import { CLASSES, classTrailerEmbed, type ClassInfo } from "./data";
-import { bridge, useStored, type BuildItem, type BuildStage, type GameState, type ImportedBuild, type PassiveTree, type TreeNode } from "./store";
+import {
+  bridge, useStored,
+  type AccountChar, type AccountGem, type AccountStatus, type BuildItem, type BuildStage, type GameChar, type GameState, type GemInfo, type ImportedBuild, type PassiveTree, type TreeNode,
+} from "./store";
 
 /* ================================================================ shared state */
 
-/** Wiki icons go through the Central's own image cache (the wiki refuses local pages). */
-export const icon = (u?: string) => (u && /^https:\/\/(www\.)?poe2wiki\.net\//i.test(u) ? `cimg://i/${encodeURIComponent(u)}` : u);
+/** Wiki and Path of Building art goes through the Central's own image cache. */
+export const icon = (u?: string) =>
+  u && /^https:\/\/((www\.)?poe2wiki\.net\/|raw\.githubusercontent\.com\/PathOfBuildingCommunity\/)/i.test(u) ? `cimg://i/${encodeURIComponent(u)}` : u;
 
 /** What the game log says right now (area, character, level). */
 export function useGame() {
@@ -24,6 +28,25 @@ export function classFromGame(name?: string): ClassInfo | undefined {
   if (!name) return undefined;
   const n = name.toLowerCase();
   return CLASSES.find((c) => c.name.toLowerCase() === n || c.ascendancies.some((a) => a.name.toLowerCase() === n));
+}
+
+/**
+ * The character the Central follows: the one playing now, or one the player picked
+ * from every character found in the game log.
+ */
+export function useChar(g: GameState) {
+  const [picked, setPicked] = useStored<string | null>("char", null);
+  const chars: GameChar[] = g.characters?.length
+    ? g.characters
+    : g.charName
+      ? [{ name: g.charName, cls: g.charClass ?? "", level: g.charLevel ?? 1, at: Date.now() }]
+      : [];
+  const live = g.charName;
+  const name = picked && chars.some((c) => c.name === picked) ? picked : live ?? chars[0]?.name;
+  const cur = chars.find((c) => c.name === name);
+  const isLive = !!cur && cur.name === live;
+  const level = isLive ? g.charLevel ?? cur.level : cur?.level;
+  return { chars, cur, level, isLive, pick: (n: string | null) => setPicked(n === live ? null : n), cls: classFromGame(cur?.cls) };
 }
 
 /**
@@ -76,7 +99,7 @@ export function actOf(level?: number) {
   return "Mapas (endgame)";
 }
 
-const Modal = ({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) => {
+export const Modal = ({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) => {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -96,6 +119,43 @@ const Modal = ({ title, onClose, children, wide }: { title: ReactNode; onClose: 
   );
 };
 
+/** Floating box that follows the mouse (item, gem and tree tooltips). */
+function Tip({ x, y, children, className = "" }: { x: number; y: number; children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x + 16, top: y + 16 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    setPos({
+      left: x + 16 + w > window.innerWidth - 8 ? Math.max(8, x - w - 16) : x + 16,
+      top: y + 16 + h > window.innerHeight - 8 ? Math.max(8, window.innerHeight - h - 8) : y + 16,
+    });
+  }, [x, y]);
+  return createPortal(<div ref={ref} className={"tip " + className} style={pos}>{children}</div>, document.body);
+}
+
+/* ================================================================ character picker */
+
+export function CharPicker({ g }: { g: GameState }) {
+  const c = useChar(g);
+  if (!c.chars.length) return <span className="hint">Abra o jogo e suba um nível para eu reconhecer seu personagem.</span>;
+  return (
+    <label className="char-pick" title="Seus personagens encontrados no registro do jogo">
+      <select value={c.cur?.name ?? ""} onChange={(e) => c.pick(e.target.value)}>
+        {c.chars.map((ch) => (
+          <option key={ch.name} value={ch.name}>
+            {ch.name} · {classFromGame(ch.cls)?.namePt ?? ch.cls} nv {ch.name === g.charName ? g.charLevel ?? ch.level : ch.level}
+            {ch.name === g.charName ? " (jogando)" : ""}
+          </option>
+        ))}
+      </select>
+      <ChevronDown size={14} />
+    </label>
+  );
+}
+
 /* ================================================================ trailer */
 
 export function TrailerModal({ cls, onClose }: { cls: ClassInfo; onClose: () => void }) {
@@ -111,29 +171,63 @@ export function TrailerModal({ cls, onClose }: { cls: ClassInfo; onClose: () => 
 let treeCache: Promise<PassiveTree> | undefined;
 function loadTree() {
   treeCache ??= bridge.passiveTree().then((r) => {
-    if (!r.ok) {
+    if (!r.ok || !r.data.art) {
       treeCache = undefined;
-      throw new Error(r.error);
+      throw new Error(r.ok ? "árvore sem arte" : r.error);
     }
     return r.data;
   });
   return treeCache;
 }
 
-const R: Record<string, number> = { s: 60, k: 46, n: 30, j: 30, a: 15, o: 17 };
+const imgCache = new Map<string, HTMLImageElement>();
+function sheet(url: string, onLoad: () => void) {
+  let im = imgCache.get(url);
+  if (!im) {
+    im = new Image();
+    im.src = icon(url)!;
+    imgCache.set(url, im);
+  }
+  if (!im.complete) im.addEventListener("load", onLoad, { once: true });
+  return im;
+}
+
+/** half sizes, same as Path of Building: [icon, frame] */
+function sizes(n: TreeNode): [number, number] {
+  const asc = !!n[6];
+  switch (n[3]) {
+    case "k": return [82, 120];
+    case "n": return asc ? [54, 100] : [54, 80];
+    case "j": return [76, 76];
+    case "s": return [0, 0];
+    default: return asc ? [37, 80] : [37, 54];
+  }
+}
+function frameName(n: TreeNode, st: "alloc" | "path" | "unalloc") {
+  const asc = !!n[6];
+  const word = st === "alloc" ? "Allocated" : st === "path" ? "CanAllocate" : "Unallocated";
+  if (asc && n[3] === "n") return `AscendancyFrameNotable${word}`;
+  if (asc) return `AscendancyFrameNormal${word}`;
+  if (n[3] === "k") return `KeystoneFrame${word}`;
+  if (n[3] === "n") return `NotableFrame${word}`;
+  if (n[3] === "j") return `JewelFrame${word}`;
+  return st === "alloc" ? "PSSkillFrameActive" : st === "path" ? "PSSkillFrameHighlighted" : "PSSkillFrame";
+}
 
 /**
- * The whole tree drawn as SVG. Drag to move, wheel to zoom. Build points are lit:
- * gold = should already have at this level, green = next ones, outline = later.
+ * The tree with the game's own art (from Path of Building), drawn on a canvas.
+ * Drag to move, wheel to zoom. The mouse snaps to the nearest point.
  */
 function TreeCanvas({
   tree, cls, ascendancy, path, have, onHover,
 }: {
   tree: PassiveTree; cls?: ClassInfo; ascendancy?: string; path: number[]; have: number; onHover: (n: TreeNode | null, x: number, y: number) => void;
 }) {
-  const svg = useRef<SVGSVGElement>(null);
-  const g = useRef<SVGGElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef({ x: 0, y: 0, k: 0.05 });
+  const hoverId = useRef<number | null>(null);
+  const frame = useRef(0);
+  const drawRef = useRef<() => void>(() => undefined);
   const byId = useMemo(() => new Map(tree.nodes.map((n) => [n[0], n])), [tree]);
   const nodes = useMemo(() => tree.nodes.filter((n) => !n[6] || n[6] === ascendancy), [tree, ascendancy]);
   const shown = useMemo(() => new Set(nodes.map((n) => n[0])), [nodes]);
@@ -141,83 +235,276 @@ function TreeCanvas({
   const next = useMemo(() => new Set(path.slice(have, have + 6)), [path, have]);
   const later = useMemo(() => new Set(path.slice(have + 6)), [path, have]);
   const start = cls ? tree.starts[cls.name] : undefined;
+  const art = tree.art;
 
-  const apply = () => {
-    const v = view.current;
-    g.current?.setAttribute("transform", `translate(${v.x} ${v.y}) scale(${v.k})`);
+  const schedule = useCallback(() => {
+    if (!frame.current) frame.current = requestAnimationFrame(() => drawRef.current());
+  }, []);
+
+  drawRef.current = () => {
+    frame.current = 0;
+    const el = canvas.current;
+    const ctx = el?.getContext("2d");
+    if (!el || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = el.clientWidth;
+    const H = el.clientHeight;
+    if (el.width !== Math.round(W * dpr) || el.height !== Math.round(H * dpr)) {
+      el.width = Math.round(W * dpr);
+      el.height = Math.round(H * dpr);
+    }
+    const { x, y, k } = view.current;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#0a0806";
+    ctx.fillRect(0, 0, W, H);
+    const tile = sheet(art.base + "background.webp", schedule);
+    if (tile.complete && tile.naturalWidth) {
+      const pat = ctx.createPattern(tile, "repeat");
+      if (pat) {
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = pat;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
+    }
+    ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * x, dpr * y);
+    const vx0 = -x / k;
+    const vy0 = -y / k;
+    const vx1 = (W - x) / k;
+    const vy1 = (H - y) / k;
+
+    // class and ascendancy art
+    const paint = (name?: string) => {
+      const c = name ? art.classes[name] : undefined;
+      if (!c) return;
+      const im = sheet(art.base + c.file, schedule);
+      if (im.complete && im.naturalWidth) ctx.drawImage(im, c.sprite[0], c.sprite[1], c.sprite[2], c.sprite[3], c.x - c.half, c.y - c.half, c.half * 2, c.half * 2);
+    };
+    paint(cls?.name);
+    const center = sheet(art.base + "group-background.webp", schedule);
+    if (center.complete && center.naturalWidth) {
+      const [sx, sy, sw, sh] = art.center;
+      ctx.drawImage(center, sx, sy, sw, sh, -2000, -2000, 4000, 4000);
+    }
+    paint(ascendancy);
+
+    // connections
+    const line = (e: number[]) => {
+      const p = byId.get(e[0])!;
+      const q = byId.get(e[1])!;
+      ctx.moveTo(p[1], p[2]);
+      if (e.length > 2) {
+        const a1 = Math.atan2(p[2] - e[3], p[1] - e[2]);
+        const a2 = Math.atan2(q[2] - e[3], q[1] - e[2]);
+        ctx.arc(e[2], e[3], e[4], a1, a2, !!e[5]);
+      } else ctx.lineTo(q[1], q[2]);
+    };
+    const inView = (p: TreeNode, q: TreeNode) =>
+      !(Math.max(p[1], q[1]) < vx0 - 1500 || Math.min(p[1], q[1]) > vx1 + 1500 || Math.max(p[2], q[2]) < vy0 - 1500 || Math.min(p[2], q[2]) > vy1 + 1500);
+    const base: number[][] = [];
+    const lit: Record<"done" | "next" | "later", number[][]> = { done: [], next: [], later: [] };
+    const has = (s: Set<number>, id: number) => s.has(id) || id === start;
+    for (const e of tree.edges) {
+      if (!shown.has(e[0]) || !shown.has(e[1])) continue;
+      const p = byId.get(e[0])!;
+      const q = byId.get(e[1])!;
+      if (!inView(p, q)) continue;
+      const [a, b] = e;
+      if (has(done, a) && has(done, b)) lit.done.push(e);
+      else if ((has(done, a) || next.has(a)) && (has(done, b) || next.has(b))) lit.next.push(e);
+      else if ((has(done, a) || next.has(a) || later.has(a)) && (has(done, b) || next.has(b) || later.has(b)) && (later.has(a) || later.has(b))) lit.later.push(e);
+      else base.push(e);
+    }
+    ctx.lineCap = "round";
+    const stroke = (list: number[][], color: string, w: number) => {
+      if (!list.length) return;
+      ctx.beginPath();
+      for (const e of list) line(e);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      ctx.stroke();
+    };
+    const lw = Math.max(9, 1.4 / k);
+    stroke(base, "rgba(92,78,58,.85)", lw);
+    stroke(lit.later, "rgba(200,160,90,.45)", lw * 1.3);
+    stroke(lit.done, "#e7c37a", lw * 1.8);
+    stroke(lit.next, "#86dd6f", lw * 1.8);
+
+    // points
+    const skills = sheet(art.base + "skills.webp", schedule);
+    const frames = sheet(art.base + "frame.webp", schedule);
+    const iconsOk = skills.complete && !!skills.naturalWidth && k > 0.035;
+    const framesOk = frames.complete && !!frames.naturalWidth && k > 0.035;
+    for (const n of nodes) {
+      const [, nx, ny, kind] = n;
+      if (kind === "s" || nx < vx0 - 150 || nx > vx1 + 150 || ny < vy0 - 150 || ny > vy1 + 150) continue;
+      const [ih, fh] = sizes(n);
+      const st = done.has(n[0]) ? "alloc" : next.has(n[0]) ? "path" : "unalloc";
+      if (!iconsOk) {
+        ctx.beginPath();
+        ctx.arc(nx, ny, fh * 0.75, 0, Math.PI * 2);
+        ctx.fillStyle = st === "alloc" ? "#e7c37a" : st === "path" ? "#86dd6f" : later.has(n[0]) ? "#a07f4a" : kind === "k" || kind === "n" ? "#6e5a3e" : "#3e3428";
+        ctx.fill();
+        continue;
+      }
+      const sp = n[7] >= 0 ? art.icons[n[7]] : undefined;
+      if (sp) ctx.drawImage(skills, sp[0], sp[1], sp[2], sp[3], nx - ih, ny - ih, ih * 2, ih * 2);
+      if (st === "unalloc") {
+        ctx.beginPath();
+        ctx.arc(nx, ny, ih * 0.95, 0, Math.PI * 2);
+        ctx.fillStyle = later.has(n[0]) ? "rgba(0,0,0,.3)" : "rgba(0,0,0,.6)";
+        ctx.fill();
+      }
+      const fr = framesOk ? art.frames[frameName(n, st)] : undefined;
+      if (fr) ctx.drawImage(frames, fr[0], fr[1], fr[2], fr[3], nx - fh, ny - fh, fh * 2, fh * 2);
+      if (st === "path" || later.has(n[0])) {
+        ctx.beginPath();
+        ctx.arc(nx, ny, fh * 1.05, 0, Math.PI * 2);
+        ctx.strokeStyle = st === "path" ? "rgba(134,221,111,.95)" : "rgba(231,195,122,.55)";
+        ctx.lineWidth = Math.max(st === "path" ? 10 : 5, (st === "path" ? 2.5 : 1.2) / k);
+        ctx.stroke();
+      }
+    }
+    // the one under the mouse
+    const h = hoverId.current !== null ? byId.get(hoverId.current) : undefined;
+    if (h) {
+      ctx.beginPath();
+      ctx.arc(h[1], h[2], sizes(h)[1] * 1.15 + 4 / k, 0, Math.PI * 2);
+      ctx.strokeStyle = "#fff3d0";
+      ctx.lineWidth = 2.5 / k;
+      ctx.stroke();
+    }
   };
+
   const focus = useCallback(
-    (ids: number[], k?: number) => {
-      const el = svg.current;
+    (ids: number[], kk?: number) => {
+      const el = canvas.current;
       if (!el) return;
-      const pts = ids.map((id) => byId.get(id)).filter(Boolean) as TreeNode[];
+      // ascendancy points sit far away, in their own circle: leave them out of the frame
+      let pts = ids.map((id) => byId.get(id)).filter(Boolean) as TreeNode[];
+      if (pts.some((p) => !p[6])) pts = pts.filter((p) => !p[6]);
       if (!pts.length) return;
       const xs = pts.map((p) => p[1]);
       const ys = pts.map((p) => p[2]);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       const w = el.clientWidth;
       const h = el.clientHeight;
-      const kk = k ?? Math.min(0.35, Math.max(0.04, Math.min(w / (x1 - x0 + 2500), h / (y1 - y0 + 2500))));
-      view.current = { k: kk, x: w / 2 - ((x0 + x1) / 2) * kk, y: h / 2 - ((y0 + y1) / 2) * kk };
-      apply();
+      const k = kk ?? Math.min(0.3, Math.max(0.05, Math.min(w / (x1 - x0 + 1800), h / (y1 - y0 + 1800))));
+      view.current = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: h / 2 - ((y0 + y1) / 2) * k };
+      schedule();
     },
-    [byId],
+    [byId, schedule],
   );
 
+  // first view: centre the next points once the canvas has its real size
+  const initial = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
-    const ids = path.length ? path.slice(0, Math.max(have + 6, 12)) : start ? [start] : [];
-    if (ids.length) focus(start && path.length ? [start, ...ids] : ids, path.length ? undefined : 0.12);
-    else focus(tree.nodes.map((n) => n[0]));
+    initial.current = () => {
+      const ids = path.length ? path.slice(Math.max(0, have - 3), have + 6) : start ? [start] : [];
+      if (ids.length) focus(start && path.length && have < 6 ? [start, ...ids] : ids, path.length ? undefined : 0.12);
+      else focus(tree.nodes.map((n) => n[0]), 0.03);
+    };
+    if (canvas.current?.clientWidth) {
+      initial.current();
+      initial.current = undefined;
+    }
   }, [focus, path, have, start, tree]);
 
+  useEffect(() => schedule());
+
   useEffect(() => {
-    const el = svg.current!;
-    let drag: { x: number; y: number } | null = null;
+    const el = canvas.current!;
+    const ro = new ResizeObserver(() => {
+      if (initial.current && el.clientWidth) {
+        initial.current();
+        initial.current = undefined;
+      }
+      schedule();
+    });
+    ro.observe(el);
+    let drag: { x: number; y: number; moved: boolean } | null = null;
+    const nearest = (cx: number, cy: number) => {
+      const r = el.getBoundingClientRect();
+      const { x, y, k } = view.current;
+      const wx = (cx - r.left - x) / k;
+      const wy = (cy - r.top - y) / k;
+      let best: TreeNode | null = null;
+      let bestD = Infinity;
+      for (const n of nodes) {
+        if (n[3] === "s") continue;
+        const reach = Math.max(sizes(n)[1] * 1.1, 16 / k);
+        const d = Math.hypot(n[1] - wx, n[2] - wy);
+        if (d < reach && d < bestD) {
+          best = n;
+          bestD = d;
+        }
+      }
+      return best;
+    };
     const down = (e: PointerEvent) => {
-      drag = { x: e.clientX, y: e.clientY };
+      drag = { x: e.clientX, y: e.clientY, moved: false };
       el.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
       if (drag) {
-        view.current.x += e.clientX - drag.x;
-        view.current.y += e.clientY - drag.y;
-        drag = { x: e.clientX, y: e.clientY };
-        apply();
-        onHover(null, 0, 0);
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
+        view.current.x += dx;
+        view.current.y += dy;
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        if (drag.moved && hoverId.current !== null) {
+          hoverId.current = null;
+          onHover(null, 0, 0);
+        }
+        schedule();
         return;
       }
-      const id = (e.target as Element).getAttribute?.("data-id");
-      const n = id ? byId.get(+id) : undefined;
-      onHover(n ?? null, e.clientX, e.clientY);
+      const n = nearest(e.clientX, e.clientY);
+      const id = n ? n[0] : null;
+      if (id !== hoverId.current) {
+        hoverId.current = id;
+        schedule();
+      }
+      el.style.cursor = n ? "pointer" : "grab";
+      onHover(n, e.clientX, e.clientY);
     };
     const up = () => (drag = null);
+    const leave = () => {
+      hoverId.current = null;
+      onHover(null, 0, 0);
+      schedule();
+    };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const mx = e.clientX - r.left;
       const my = e.clientY - r.top;
       const v = view.current;
-      const k = Math.min(1.2, Math.max(0.015, v.k * (e.deltaY < 0 ? 1.18 : 1 / 1.18)));
+      const k = Math.min(1.2, Math.max(0.015, v.k * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
       v.x = mx - ((mx - v.x) * k) / v.k;
       v.y = my - ((my - v.y) * k) / v.k;
       v.k = k;
-      apply();
+      schedule();
     };
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
-    el.addEventListener("pointerleave", () => onHover(null, 0, 0));
+    el.addEventListener("pointerleave", leave);
     el.addEventListener("wheel", wheel, { passive: false });
     return () => {
+      ro.disconnect();
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointerleave", leave);
       el.removeEventListener("wheel", wheel);
     };
-  }, [byId, onHover]);
+  }, [nodes, onHover, schedule]);
 
   const zoom = (f: number) => {
-    const el = svg.current!;
+    const el = canvas.current!;
     const v = view.current;
     const mx = el.clientWidth / 2;
     const my = el.clientHeight / 2;
@@ -225,67 +512,16 @@ function TreeCanvas({
     v.x = mx - ((mx - v.x) * k) / v.k;
     v.y = my - ((my - v.y) * k) / v.k;
     v.k = k;
-    apply();
+    schedule();
   };
-
-  // static layers (drawn once)
-  const base = useMemo(
-    () => (
-      <>
-        <g className="t-edges">
-          {tree.edges.map(([a, b], i) => {
-            if (!shown.has(a) || !shown.has(b)) return null;
-            const p = byId.get(a)!;
-            const q = byId.get(b)!;
-            return <line key={i} x1={p[1]} y1={p[2]} x2={q[1]} y2={q[2]} />;
-          })}
-        </g>
-        <g className="t-nodes">
-          {nodes.map((n) => (
-            <circle key={n[0]} data-id={n[0]} cx={n[1]} cy={n[2]} r={R[n[3]] ?? 16} className={"k-" + n[3]} />
-          ))}
-        </g>
-      </>
-    ),
-    [tree, nodes, shown, byId],
-  );
-
-  const lit = (set: Set<number>, cl: string) => (
-    <>
-      <g className={"t-path " + cl}>
-        {tree.edges.map(([a, b], i) => {
-          if (!(set.has(a) || set.has(b)) || !((done.has(a) || set.has(a) || a === start) && (done.has(b) || set.has(b) || b === start))) return null;
-          const p = byId.get(a);
-          const q = byId.get(b);
-          return p && q ? <line key={i} x1={p[1]} y1={p[2]} x2={q[1]} y2={q[2]} /> : null;
-        })}
-      </g>
-      <g className={"t-lit " + cl}>
-        {[...set].map((id) => {
-          const n = byId.get(id);
-          return n ? <circle key={id} data-id={id} cx={n[1]} cy={n[2]} r={(R[n[3]] ?? 16) + 6} /> : null;
-        })}
-      </g>
-    </>
-  );
 
   return (
     <div className="tree-wrap">
-      <svg ref={svg} className="tree-svg">
-        <g ref={g}>
-          {base}
-          {lit(later, "later")}
-          {lit(done, "done")}
-          {lit(next, "next")}
-          {start && byId.get(start) && (
-            <circle className="t-start" cx={byId.get(start)![1]} cy={byId.get(start)![2]} r={90} />
-          )}
-        </g>
-      </svg>
+      <canvas ref={canvas} className="tree-canvas" />
       <div className="tree-tools">
         <button className="icon-btn" title="Aproximar" onClick={() => zoom(1.4)}><Plus size={16} /></button>
         <button className="icon-btn" title="Afastar" onClick={() => zoom(1 / 1.4)}><Minus size={16} /></button>
-        <button className="icon-btn" title="Ir para os próximos pontos" onClick={() => focus(path.slice(Math.max(0, have - 4), have + 6).concat(start ? [] : []))}><Crosshair size={16} /></button>
+        <button className="icon-btn" title="Ir para os próximos pontos" onClick={() => focus(path.slice(Math.max(0, have - 3), have + 6), 0.22)}><Crosshair size={16} /></button>
       </div>
     </div>
   );
@@ -313,6 +549,7 @@ export function TreeModal({
     for (let l = 1; l <= 100; l++) if (pointsAt(l) > i) return l;
     return 100;
   };
+  const kindPt = (n: TreeNode) => (n[3] === "k" ? "Keystone" : n[3] === "n" ? "Notável" : n[3] === "j" ? "Encaixe de joia" : n[3] === "a" ? "Atributo" : "Ponto pequeno");
 
   return (
     <Modal wide title={<><Network size={15} /> Árvore de passivas {cls ? `· ${cls.namePt}` : ""}{ascendancy ? ` · ${ascendancy}` : ""}</>} onClose={onClose}>
@@ -355,18 +592,36 @@ export function TreeModal({
               <ol className="node-list">
                 {found.map((n) => <li key={n[0]} className={"k-" + n[3]}><b>{n[4]}</b><small>{n[5].join(" · ")}</small></li>)}
               </ol>
-              <p className="hint">Importe ou deixe a Central buscar uma build para ver o caminho aceso.</p>
+              <p className="hint">Deixe a Central buscar a build da sua classe (Leveling) para ver o caminho aceso.</p>
             </>
           )}
         </aside>
       </div>
       {hover && (
-        <div className="tree-tip" style={{ left: hover.x + 14, top: hover.y + 14 }}>
+        <Tip x={hover.x} y={hover.y} className={"node-tip k-" + hover.n[3]}>
           <b>{hover.n[4] || "Ponto"}</b>
+          <small>{kindPt(hover.n)}{hover.n[6] ? ` · ${hover.n[6]}` : ""}{path.includes(hover.n[0]) ? ` · na build (ponto ${path.indexOf(hover.n[0]) + 1})` : ""}</small>
           {hover.n[5].map((s, i) => <span key={i}>{s}</span>)}
-        </div>
+        </Tip>
       )}
     </Modal>
+  );
+}
+
+
+/* ================================================================ language */
+
+export type Lang = "pt" | "en";
+/** Portuguese, or English as the wiki and the guides show it. */
+export const useLang = () => useStored<Lang>("lang", "pt");
+
+export function LangToggle() {
+  const [lang, setLang] = useLang();
+  return (
+    <div className="lang-toggle" title="Mostrar skills, gemas e itens em português ou em inglês (como nos guias)">
+      <button className={lang === "pt" ? "on" : ""} onClick={() => setLang("pt")}>PT</button>
+      <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
+    </div>
   );
 }
 
@@ -377,23 +632,104 @@ const SLOT_PT: Record<string, string> = {
   Amulet: "Amuleto", "Ring 1": "Anel", "Ring 2": "Anel", Belt: "Cinto", "Flask 1": "Frasco de vida", "Flask 2": "Frasco de mana",
   "Charm 1": "Talismã", "Charm 2": "Talismã", "Charm 3": "Talismã",
 };
+const SLOT_EN: Record<string, string> = {
+  "Weapon 1": "Main Hand", "Weapon 2": "Off Hand", "Flask 1": "Life Flask", "Flask 2": "Mana Flask", "Ring 1": "Ring", "Ring 2": "Ring",
+  "Charm 1": "Charm", "Charm 2": "Charm", "Charm 3": "Charm",
+};
+const slotName = (slot: string, lang: Lang) => (lang === "en" ? SLOT_EN[slot] ?? slot : SLOT_PT[slot] ?? slot);
 const AREA: Record<string, string> = {
   "Weapon 1": "w1", "Weapon 2": "w2", Helmet: "helm", Amulet: "amu", "Ring 1": "r1", "Body Armour": "body", "Ring 2": "r2",
   Gloves: "glo", Belt: "belt", Boots: "bts", "Flask 1": "f1", "Charm 1": "c1", "Charm 2": "c2", "Charm 3": "c3", "Flask 2": "f2",
 };
 const RARITY_PT: Record<string, string> = { UNIQUE: "Único", RARE: "Raro", MAGIC: "Mágico", NORMAL: "Normal", RELIC: "Relíquia" };
+const rarityName = (r: string, lang: Lang) => (lang === "en" ? r.charAt(0) + r.slice(1).toLowerCase() : RARITY_PT[r] ?? r);
+const ACT_EN: Record<string, string> = {
+  "desde o começo": "the start", "Interlúdios": "Interludes", "Mapas (endgame)": "Maps (endgame)",
+};
+const actName = (lv: number | undefined, lang: Lang) => {
+  const pt = actOf(lv);
+  return lang === "en" ? ACT_EN[pt] ?? pt.replace("Ato", "Act") : pt;
+};
 const itemKey = (it: BuildItem) => `${it.slot}|${it.name}|${it.base}`;
 
+/** The item card in the game's style (used on hover). */
+function ItemCard({ it, lang }: { it: BuildItem; lang: Lang }) {
+  const en = lang === "en";
+  const note = en ? it.noteEn ?? it.note : it.note;
+  return (
+    <div className={"poe-item r-" + it.rarity.toLowerCase()}>
+      <header>
+        <b>{it.name}</b>
+        {it.name !== it.base && <b>{it.base}</b>}
+      </header>
+      <div className="poe-body">
+        <span className="dim">{slotName(it.slot, lang)} · {rarityName(it.rarity, lang)}</span>
+        {it.levelReq ? <span className="dim">{en ? "Requires Level" : "Requer nível"} <b>{it.levelReq}</b></span> : null}
+        {!!it.runes?.length && <><hr /><span className="rune">{en ? "Runes" : "Runas"}: {it.runes.join(", ")}</span></>}
+        {it.mods.length > 0 && <><hr />{it.mods.map((m, j) => <span key={j} className="mod">{m}</span>)}</>}
+        {note && <><hr /><span className="note">{note}</span></>}
+        <hr />
+        <span className="dim">{en ? "Drops from" : "Cai a partir de"}: <b>{actName(it.dropLevel ?? it.levelReq, lang)}</b> · {en ? "click for more" : "clique para mais"}</span>
+      </div>
+    </div>
+  );
+}
+
+function ItemDetail({ it, areaLevel, openUrl, lang }: { it: BuildItem; areaLevel?: number; openUrl?: (t: string, u: string) => void; lang: Lang }) {
+  const drop = it.dropLevel ?? it.levelReq;
+  const here = drop !== undefined && areaLevel !== undefined ? areaLevel >= drop : undefined;
+  const en = lang === "en";
+  return (
+    <div className="item-detail">
+      <div className={"item-pic r-" + it.rarity.toLowerCase()}>{it.icon && <img src={icon(it.icon)} alt="" />}</div>
+      <div className="gear-info">
+        <ItemCard it={it} lang={lang} />
+        <h5><MapPinned size={13} /> {en ? "Where to get it" : "Onde conseguir"}</h5>
+        <p className="farm">
+          {it.dropText ? (
+            <>{it.dropText}</>
+          ) : en ? (
+            <>
+              {it.rarity === "UNIQUE" ? "Unique: " : it.rarity === "RARE" ? `A rare ${it.base}: ` : `${it.base} base: `}
+              drops from <b>{actName(drop, lang)}</b>{drop ? ` (area level ${drop}+)` : ""}
+              {it.rarity === "RARE" ? ", or craft it with Regal/Exalted Orbs on a magic base." : "."}
+            </>
+          ) : (
+            <>
+              {it.rarity === "UNIQUE" ? "Único: " : it.rarity === "RARE" ? `Um ${it.base} raro: ` : `Base ${it.base}: `}
+              cai a partir de <b>{actOf(drop)}</b>{drop ? ` (área nível ${drop}+)` : ""}
+              {it.rarity === "RARE" ? ", ou faça com Orbs de Regal/Exaltação numa base mágica." : "."}
+            </>
+          )}
+          {here === true && <span className="ok"> <CheckCircle2 size={13} /> {en ? "It can drop where you are." : "Já pode cair onde você está."}</span>}
+          {here === false && <span className="no"> <XCircle size={13} /> {en ? "It does not drop in your area yet." : "Ainda não cai na sua área."}</span>}
+        </p>
+        <h5><Gem size={13} /> {en ? "How to equip" : "Como equipar"}</h5>
+        <p className="farm">
+          {en ? "Equip it in the " : "Equipe no espaço de "}<b>{slotName(it.slot, lang)}</b>{en ? " slot" : ""}
+          {it.levelReq ? (en ? ` (needs level ${it.levelReq})` : ` (precisa nível ${it.levelReq})`) : ""}
+          {it.runes?.length ? <>{en ? ", and socket: " : ", e coloque nos encaixes: "}<b>{it.runes.join(", ")}</b>.</> : "."}
+        </p>
+        {openUrl && (
+          <div className="row">
+            <button className="btn ghost small" onClick={() => openUrl(`Mercado: ${it.name}`, tradeUrl(it))}>{en ? "Buy on the trade site" : "Comprar no mercado"}</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function GearDoll({ stage, prev, areaLevel, openUrl }: { stage: BuildStage; prev?: BuildStage; areaLevel?: number; openUrl?: (t: string, u: string) => void }) {
-  const [sel, setSel] = useState<string>("Weapon 1");
+  const [lang] = useLang();
+  const [tip, setTip] = useState<{ it: BuildItem; x: number; y: number } | null>(null);
+  const [open, setOpen] = useState<BuildItem | null>(null);
   const bySlot = new Map(stage.items.map((it) => [it.slot, it]));
   const old = new Set(prev?.items.map(itemKey) ?? []);
-  const it = bySlot.get(sel) ?? stage.items[0];
-  const drop = it?.dropLevel ?? it?.levelReq;
-  const here = drop !== undefined && areaLevel !== undefined ? areaLevel >= drop : undefined;
+  const en = lang === "en";
 
   return (
-    <div className="gear">
+    <>
       <div className="doll">
         {Object.keys(AREA).map((slot) => {
           const x = bySlot.get(slot);
@@ -401,63 +737,30 @@ export function GearDoll({ stage, prev, areaLevel, openUrl }: { stage: BuildStag
           return (
             <button
               key={slot}
-              className={"slot " + AREA[slot] + (x ? " r-" + x.rarity.toLowerCase() : " empty") + (sel === slot ? " sel" : "") + (isNew ? " new" : "")}
+              className={"slot " + AREA[slot] + (x ? " r-" + x.rarity.toLowerCase() : " empty") + (isNew ? " new" : "")}
               style={{ gridArea: AREA[slot] }}
-              onClick={() => x && setSel(slot)}
-              title={x ? `${SLOT_PT[slot]}: ${x.name}` : `${SLOT_PT[slot]}: livre`}
+              onClick={() => {
+                if (!x) return;
+                setTip(null);
+                setOpen(x);
+              }}
+              onMouseMove={(e) => x && setTip({ it: x, x: e.clientX, y: e.clientY })}
+              onMouseLeave={() => setTip(null)}
             >
-              {x?.icon ? <img src={icon(x.icon)} alt="" loading="lazy" draggable={false} /> : <span className="slot-name">{SLOT_PT[slot]}</span>}
-              {isNew && <em>novo</em>}
+              {x?.icon ? <img src={icon(x.icon)} alt="" loading="lazy" draggable={false} /> : <span className="slot-name">{slotName(slot, lang)}</span>}
+              {isNew && <em>{en ? "new" : "novo"}</em>}
             </button>
           );
         })}
       </div>
-      {it ? (
-        <div className={"gear-info r-" + it.rarity.toLowerCase()}>
-          <small>{SLOT_PT[it.slot] ?? it.slot}</small>
-          <b>{it.name}</b>
-          <span className="rar">
-            {RARITY_PT[it.rarity] ?? it.rarity}
-            {it.name !== it.base ? ` · ${it.base}` : ""}
-            {it.levelReq ? ` · requer nível ${it.levelReq}` : ""}
-          </span>
-          {it.note && <p className="tip"><Sparkles size={13} /> {it.note}</p>}
-          <h5><MapPinned size={13} /> Onde conseguir</h5>
-          <p className="farm">
-            {it.dropText ? (
-              <>{it.dropText}</>
-            ) : (
-              <>
-                {it.rarity === "UNIQUE" ? "Único: " : it.rarity === "RARE" ? `Um ${it.base} raro: ` : `Base ${it.base}: `}
-                cai a partir de <b>{actOf(drop)}</b>{drop ? ` (área nível ${drop}+)` : ""}
-                {it.rarity === "RARE" ? ", ou faça com Orbs de Regal/Exaltação numa base mágica." : "."}
-              </>
-            )}
-            {here === true && <span className="ok"> <CheckCircle2 size={13} /> Já pode cair onde você está.</span>}
-            {here === false && <span className="no"> <XCircle size={13} /> Ainda não cai na sua área.</span>}
-          </p>
-          {it.mods.length > 0 && (
-            <>
-              <h5><Search size={13} /> Procure estes atributos</h5>
-              <ul className="mods">{it.mods.slice(0, 6).map((m, j) => <li key={j}>{m}</li>)}</ul>
-            </>
-          )}
-          {!!it.runes?.length && (
-            <>
-              <h5><Gem size={13} /> Como equipar</h5>
-              <p className="farm">Coloque nos encaixes: <b>{it.runes.join(", ")}</b>.</p>
-            </>
-          )}
-          {openUrl && (
-            <div className="row">
-              <button className="link" onClick={() => openUrl(`Mercado: ${it.name}`, tradeUrl(it))}>Comprar no mercado</button>
-            </div>
-          )}
-        </div>
-      ) : (
-        <p className="hint">Esta etapa não traz itens.</p>
+      <p className="hint small center-text">{en ? "Hover an item to see it; click to learn where to get it." : "Passe o mouse num item para ver; clique para saber onde conseguir."}</p>
+      {tip && !open && <Tip x={tip.x} y={tip.y}><ItemCard it={tip.it} lang={lang} /></Tip>}
+      {open && (
+        <Modal title={`${slotName(open.slot, lang)} · ${open.name}`} onClose={() => setOpen(null)}>
+          <ItemDetail it={open} areaLevel={areaLevel} openUrl={openUrl} lang={lang} />
+        </Modal>
       )}
-    </div>
+    </>
   );
 }
 
@@ -474,39 +777,317 @@ export const tradeUrl = (it: BuildItem) => {
   return `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(tradeLeague())}?q=${encodeURIComponent(JSON.stringify({ query }))}`;
 };
 
-/* ================================================================ gems */
+/* ================================================================ skills (gems) */
 
-export function GemList({ stage, prev }: { stage: BuildStage; prev?: BuildStage }) {
+const gemCache = new Map<string, GemInfo | null>();
+function useGemInfo(names: string[]) {
+  const [, bump] = useState(0);
+  const key = names.join("|");
+  useEffect(() => {
+    const missing = names.filter((n) => n && !gemCache.has(n));
+    if (!missing.length) return;
+    missing.forEach((n) => gemCache.set(n, null));
+    bridge.gems(missing).then((r) => {
+      if (r.ok) for (const n of missing) gemCache.set(n, r.data[n] ?? null);
+      else missing.forEach((n) => gemCache.delete(n));
+      bump((x) => x + 1);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return (n: string) => gemCache.get(n) ?? undefined;
+}
+
+/** The gem text in the chosen language. */
+function gemText(g: GemInfo, lang: Lang) {
+  if (lang === "en" && g.en) {
+    return { desc: g.en.desc, stats: g.en.stats, levels: g.levels.map((l, i) => ({ ...l, stats: g.en!.levels[i] ?? l.stats })) };
+  }
+  return { desc: g.desc, stats: g.stats, levels: g.levels };
+}
+
+/** Highest gem level the character can use, and the next one. */
+function gemLevels(levels: GemInfo["levels"], level: number) {
+  let cur = levels[0];
+  for (const l of levels) if (l.req <= level) cur = l;
+  const nxt = cur ? levels.find((l) => l.lv === cur.lv + 1) : undefined;
+  return { cur, nxt };
+}
+
+const TAG_PT: Record<string, string> = {
+  Attack: "Ataque", Spell: "Magia", Melee: "Corpo a corpo", Projectile: "Projétil", AoE: "Área", Duration: "Duração", Minion: "Lacaio",
+  Fire: "Fogo", Cold: "Gelo", Lightning: "Raio", Chaos: "Caos", Physical: "Físico", Shapeshift: "Transformação", Bear: "Urso", Wolf: "Lobo",
+  Channelling: "Canalizar", Totem: "Totem", Trap: "Armadilha", Aura: "Aura", Buff: "Buff", Movement: "Movimento",
+  Travel: "Movimento", Slam: "Golpe no chão", Strike: "Golpe", Warcry: "Grito de guerra", Grenade: "Granada", Bow: "Arco", Crossbow: "Besta",
+  Persistent: "Contínua", Sustained: "Sustentada", Barrage: "Rajada", Herald: "Arauto", Curse: "Maldição", Mark: "Marca", Nova: "Nova",
+  Remnant: "Remanescente", Storm: "Tempestade", Plant: "Planta", Hazard: "Perigo", Payoff: "Finalizador", Meta: "Meta", Invocation: "Invocação",
+};
+const tagName = (t: string, lang: Lang) => (lang === "en" ? t : TAG_PT[t] ?? t);
+
+/**
+ * Skills first (the gems that give a skill for the skill bar), then the support
+ * gems on their own, each saying which skill it goes into.
+ */
+export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: BuildStage; level: number }) {
+  const [lang] = useLang();
+  const en = lang === "en";
+  const names = useMemo(() => stage.groups.flatMap((g) => g.gems.map((x) => x.name)).filter(Boolean), [stage]);
+  const info = useGemInfo(names);
   const old = new Set(prev?.groups.flatMap((g) => g.gems.map((x) => x.name)) ?? []);
+  const [open, setOpen] = useState<string | null>(null);
   let unknown = 0;
   const groups = stage.groups
-    .map((g) => {
-      const gems = g.gems.filter((x) => {
-        if (!x.name) unknown++;
-        return !!x.name;
-      });
-      return { ...g, gems };
-    })
+    .map((g) => ({ ...g, gems: g.gems.filter((x) => (x.name ? true : (unknown++, false))) }))
     .filter((g) => g.gems.length);
+  const isNew = (n: string) => !!prev && !old.has(n);
+  const newTag = (n: string) => isNew(n) && <em className="new-tag">{en ? "new" : "novo"}</em>;
+
+  // every support gem once, with the skills it goes into
+  const supports = new Map<string, { icon?: string; into: string[] }>();
+  for (const g of groups) {
+    for (const s of g.gems.slice(1)) {
+      const x = supports.get(s.name) ?? { icon: s.icon, into: [] };
+      if (!x.into.includes(g.gems[0].name)) x.into.push(g.gems[0].name);
+      supports.set(s.name, x);
+    }
+  }
+
   return (
-    <div className="gem-groups">
-      {groups.map((grp, i) => (
-        <div key={i} className="gem-group">
-          {grp.label && <small>{grp.label}</small>}
-          {grp.gems.map((gem, j) => {
-            const isNew = !!prev && !old.has(gem.name);
-            return (
-              <span key={j} className={"gem" + (j === 0 ? " main" : "") + (isNew ? " new" : "")}>
-                {gem.icon && <img src={icon(gem.icon)} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = "none")} />}
-                {gem.name}
-                {isNew && <em>novo</em>}
+    <div className="skills">
+      <p className="hint small">
+        <Info size={13} />{" "}
+        {en ? (
+          <>In PoE2 <b>every skill is a gem</b>: a skill gem gives the skill (it goes on your skill bar) and <b>support gems</b> go into it and change how it works. The gem level you can use grows with your level.</>
+        ) : (
+          <>No PoE2 <b>cada skill é uma gema</b>: a gema de skill dá a habilidade (vai na sua barra) e as <b>gemas de suporte</b> entram nela e mudam como ela funciona. O nível da gema que você pode usar sobe junto com o seu.</>
+        )}
+      </p>
+
+      <h4 className="sk-title"><Sparkles size={14} /> {en ? "Skills" : "Skills (gemas de skill)"} <small>{groups.length}</small></h4>
+      {groups.map((grp, i) => {
+        const main = grp.gems[0];
+        const mi = info(main.name);
+        const tx = mi ? gemText(mi, lang) : undefined;
+        const { cur, nxt } = gemLevels(tx?.levels ?? [], level);
+        const isOpen = open === main.name;
+        return (
+          <div key={i} className={"skill" + (isOpen ? " open" : "")}>
+            <button className="skill-head" onClick={() => setOpen(isOpen ? null : main.name)} title={en ? "Click to see what changes at each level" : "Clique para ver o que muda em cada nível"}>
+              {main.icon ? <img src={icon(main.icon)} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} /> : <span className="gem-dot" />}
+              <span className="skill-name">
+                <b>{main.name}</b> {newTag(main.name)}
+                <small className="tags">{mi?.tags.filter((t) => t !== "Support").slice(0, 4).map((t) => tagName(t, lang)).join(" · ")}</small>
               </span>
-            );
-          })}
-        </div>
-      ))}
-      {!groups.length && <p className="hint">Esta etapa não tem gemas.</p>}
-      {unknown > 0 && <p className="hint">+{unknown} gemas novas da versão 1.0 que o guia ainda não nomeia.</p>}
+              {cur && <span className="gem-lv">{en ? "gem lv" : "gema nv"} <b>{cur.lv}</b></span>}
+              <ChevronDown size={15} className="chev" />
+            </button>
+            {tx ? <p className="skill-desc">{tx.desc}</p> : <p className="skill-desc dim">{en ? "Looking up what this skill does…" : "Buscando o que esta skill faz…"}</p>}
+            {cur && cur.stats.length > 0 && (
+              <p className="skill-now">
+                <b>{en ? "At your level:" : "No seu nível:"}</b> {cur.stats.join(" · ")}
+                {nxt && <span className="dim"> → {en ? "at level" : "no nível"} {nxt.req}: {nxt.stats.join(" · ")}</span>}
+              </p>
+            )}
+            {grp.gems.length > 1 && (
+              <div className="supports">
+                <small>{en ? "Supports:" : "Suportes:"}</small>
+                {grp.gems.slice(1).map((s, j) => (
+                  <span key={j} className={"gem" + (isNew(s.name) ? " new" : "")}>
+                    {s.icon && <img src={icon(s.icon)} alt="" onError={(e) => (e.currentTarget.style.display = "none")} />}
+                    {s.name}
+                  </span>
+                ))}
+              </div>
+            )}
+            {isOpen && tx && (
+              <div className="skill-more">
+                {tx.stats.length > 0 && <ul className="mods">{tx.stats.map((s, j) => <li key={j}>{s}</li>)}</ul>}
+                {tx.levels.some((l) => l.stats.length) && (
+                  <table className="lv-table">
+                    <thead><tr><th>{en ? "Gem" : "Gema"}</th><th>{en ? "Your level" : "Seu nível"}</th><th>{en ? "What it does" : "O que faz"}</th></tr></thead>
+                    <tbody>
+                      {tx.levels.filter((l) => l.stats.length).map((l) => (
+                        <tr key={l.lv} className={cur && l.lv === cur.lv ? "on" : l.req > level ? "later" : ""}>
+                          <td>{l.lv}</td><td>{l.req || 1}+</td><td>{l.stats.join(" · ")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {!groups.length && <p className="hint">{en ? "This step has no gems." : "Esta etapa não tem gemas."}</p>}
+
+      {supports.size > 0 && (
+        <>
+          <h4 className="sk-title"><Gem size={14} /> {en ? "Support gems" : "Gemas de suporte"} <small>{supports.size}</small></h4>
+          <div className="support-grid">
+            {[...supports.entries()].map(([name, s]) => {
+              const si = info(name);
+              const tx = si ? gemText(si, lang) : undefined;
+              return (
+                <div key={name} className="support-card">
+                  <div className="support-head">
+                    {s.icon ? <img src={icon(s.icon)} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} /> : <span className="gem-dot" />}
+                    <span>
+                      <b>{name}</b> {newTag(name)}
+                      <small>{en ? "goes into" : "vai em"}: {s.into.join(", ")}</small>
+                    </span>
+                  </div>
+                  {tx ? (
+                    <>
+                      {tx.desc && <p>{tx.desc}</p>}
+                      {tx.stats.map((x, j) => <span key={j} className="mod">{x}</span>)}
+                    </>
+                  ) : (
+                    <p className="dim">{en ? "Looking it up…" : "Buscando…"}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {unknown > 0 && <p className="hint">{en ? `+${unknown} new 1.0 gems the guide does not name yet.` : `+${unknown} gemas novas da versão 1.0 que o guia ainda não nomeia.`}</p>}
     </div>
+  );
+}
+
+/** Same list, kept for the build plan screen. */
+export const GemList = ({ stage, prev, level = 1 }: { stage: BuildStage; prev?: BuildStage; level?: number }) => <SkillList stage={stage} prev={prev} level={level} />;
+
+/* ================================================================ official account (optional) */
+
+export function AccountButton({ charName, stage }: { charName?: string; stage?: BuildStage }) {
+  const [st, setSt] = useState<AccountStatus>();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    bridge.account().then((r) => r.ok && setSt(r.data));
+  }, []);
+  return (
+    <>
+      <button className={"btn small " + (st?.linked ? "ghost linked" : "ghost")} onClick={() => setOpen(true)}
+        title={st?.linked ? `Conta ligada${st.name ? `: ${st.name}` : ""}` : "Ler seus itens e gemas reais da conta oficial (opcional)"}>
+        <UserRound size={14} /> {st?.linked ? "Meu personagem real" : "Ler da conta"}
+      </button>
+      {open && <AccountModal st={st} setSt={setSt} charName={charName} stage={stage} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function AccountModal({ st, setSt, charName, stage, onClose }: {
+  st?: AccountStatus; setSt: (s: AccountStatus) => void; charName?: string; stage?: BuildStage; onClose: () => void;
+}) {
+  const [agree, setAgree] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const [chars, setChars] = useState<AccountChar[]>([]);
+  const [pick, setPick] = useState<string>();
+  const [data, setData] = useState<{ items: BuildItem[]; gems: AccountGem[] }>();
+
+  useEffect(() => {
+    if (!st?.linked) return;
+    bridge.accountChars().then((r) => {
+      if (!r.ok) return setErr(r.error);
+      setChars(r.data);
+      const want = r.data.find((c) => c.name === charName) ?? r.data.find((c) => c.current) ?? r.data[0];
+      setPick(want?.name);
+    });
+  }, [st?.linked, charName]);
+  useEffect(() => {
+    if (!pick) return;
+    setData(undefined);
+    setErr(undefined);
+    bridge.accountChar(pick).then((r) => (r.ok ? setData(r.data) : setErr(r.error)));
+  }, [pick]);
+
+  const login = async () => {
+    setBusy(true);
+    setErr(undefined);
+    const r = await bridge.accountLogin();
+    setBusy(false);
+    if (r.ok) {
+      setSt(r.data);
+      if (!r.data.linked) setErr("Não entrou na conta (a janela foi fechada antes).");
+    } else setErr(r.error);
+  };
+  const logout = async () => {
+    const r = await bridge.accountLogout();
+    if (r.ok) setSt(r.data);
+    setChars([]);
+    setData(undefined);
+  };
+
+  const want = stage?.groups.flatMap((g) => g.gems.map((x) => x.name)).filter(Boolean) ?? [];
+  const have = new Set(data?.gems.map((g) => g.name.toLowerCase()) ?? []);
+  const missing = want.filter((n) => !have.has(n.toLowerCase()));
+
+  return (
+    <Modal title={<><UserRound size={15} /> Conta oficial do Path of Exile</>} onClose={onClose}>
+      <div className="account">
+        {!st?.linked ? (
+          <>
+            <div className="verdict warn"><AlertTriangle size={16} /> <b>Leia antes de entrar</b></div>
+            <ul className="account-warn">
+              <li><b>O que faz:</b> lê do site oficial os seus personagens, os itens que estão equipados e as gemas, para comparar com a build.</li>
+              <li><b>Sua senha fica com você:</b> você entra no próprio site <b>pathofexile.com</b>, numa janela da Central. A Central não vê nem guarda a senha; guarda só a sessão do site neste computador, como um navegador.</li>
+              <li><b>Só leitura:</b> não compra, não vende, não mexe em nada da conta nem do jogo.</li>
+              <li><b>Atenção:</b> a GGG ainda não tem um jeito oficial para programas como este pedirem esses dados; a Central usa a mesma página que o seu navegador usa. É opcional: use se quiser, por sua conta.</li>
+              <li><b>Para sair:</b> clique em “Sair da conta” aqui; a sessão é apagada deste computador.</li>
+            </ul>
+            <label className="check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> Entendi e quero ligar minha conta</label>
+            <div className="row">
+              <button className="btn gold" disabled={!agree || busy} onClick={login}>{busy ? "Esperando você entrar…" : "Entrar no site oficial"}</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="row account-top">
+              <span className="pill good"><CheckCircle2 size={13} /> Conta ligada{st.name ? `: ${st.name}` : ""}</span>
+              {chars.length > 0 && (
+                <label className="char-pick">
+                  <select value={pick ?? ""} onChange={(e) => setPick(e.target.value)}>
+                    {chars.map((c) => <option key={c.name} value={c.name}>{c.name} · {classFromGame(c.cls)?.namePt ?? c.cls} nv {c.level}{c.league ? ` · ${c.league}` : ""}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
+              )}
+              <button className="btn ghost small" onClick={logout}>Sair da conta</button>
+            </div>
+            {!data && !err && <p className="hint">Lendo o personagem…</p>}
+            {data && (
+              <div className="account-body">
+                <section>
+                  <h4><ShieldCheck size={14} /> Equipado agora</h4>
+                  {data.items.length ? <GearDoll stage={{ title: "", groups: [], items: data.items }} /> : <p className="hint">Nenhum item equipado.</p>}
+                </section>
+                <section>
+                  <h4><Gem size={14} /> Suas gemas ({data.gems.length})</h4>
+                  {data.gems.length ? (
+                    <div className="supports">
+                      {data.gems.map((g, i) => (
+                        <span key={i} className={"gem" + (g.support ? " sup" : "")}>
+                          {g.icon && <img src={g.icon} alt="" />}{g.name}{g.level ? ` · nv ${g.level}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  ) : <p className="hint">O site não mostrou gemas para este personagem.</p>}
+                  {stage && data.gems.length > 0 && (
+                    missing.length ? (
+                      <p className="farm no"><XCircle size={13} /> Faltam para esta etapa da build: <b>{missing.join(", ")}</b></p>
+                    ) : (
+                      <p className="farm ok"><CheckCircle2 size={13} /> Você tem todas as gemas desta etapa.</p>
+                    )
+                  )}
+                </section>
+              </div>
+            )}
+          </>
+        )}
+        {err && <p className="err"><XCircle size={14} /> {err}</p>}
+      </div>
+    </Modal>
   );
 }

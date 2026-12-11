@@ -21,7 +21,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { CLASSES, type ClassInfo, type Def, type Stat } from "./data";
-import { GearDoll, GemList, TreeModal, stageIndex, useBuild, useGame } from "./game";
+import { AccountButton, CharPicker, GearDoll, GemList, LangToggle, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame } from "./game";
 import {
   bridge,
   useStored,
@@ -55,11 +55,13 @@ const safeGap = (lvl: number) => 3 + Math.floor(lvl / 16);
 
 export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile; openUrl: (t: string, u: string) => void; openPlan: () => void }) {
   const g = useGame();
-  const cls = CLASSES.find((c) => c.id === profile.classId);
-  const { build, loading, error, refresh } = useBuild(profile.classId);
+  const ch = useChar(g);
+  // the character's own class wins over the one chosen in the Central
+  const cls = ch.cls ?? CLASSES.find((c) => c.id === profile.classId);
+  const { build, loading, error, refresh } = useBuild(cls?.id ?? profile.classId);
   const [manual, setManual] = useStored<number | null>("planLevel", null);
   const [showTree, setShowTree] = useState(false);
-  const level = manual ?? g.charLevel ?? 1;
+  const level = manual ?? ch.level ?? 1;
   const stages = build?.stages?.length ? build.stages : [];
   const i = stageIndex(stages, level);
   const st = stages[i];
@@ -67,96 +69,90 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
   const next = stages[i + 1];
 
   let verdict: ReactNode = null;
-  if (g.areaLevel && g.charLevel) {
+  if (ch.isLive && g.areaLevel && g.charLevel) {
     const gap = safeGap(g.charLevel);
     const diff = g.charLevel - g.areaLevel;
     verdict =
       diff > gap ? (
-        <p className="verdict warn"><TrendingUp size={16} /> Você está forte demais para esta área: está ganhando menos experiência. Avance para a próxima.</p>
+        <span className="pill warn" title="Você ganha menos experiência aqui. Avance para a próxima área."><TrendingUp size={13} /> Área fácil demais</span>
       ) : -diff > gap ? (
-        <p className="verdict bad"><AlertTriangle size={16} /> Área perigosa para o seu nível. Volte uma área ou suba de nível antes.</p>
+        <span className="pill bad" title="Volte uma área ou suba de nível antes."><AlertTriangle size={13} /> Área perigosa para o seu nível</span>
       ) : (
-        <p className="verdict good"><CheckCircle2 size={16} /> Nível ideal para esta área. Pode seguir!</p>
+        <span className="pill good"><CheckCircle2 size={13} /> Nível ideal para esta área</span>
       );
   }
 
   return (
-    <Panel>
-      <Head icon={MapPinned} title="Leveling" sub="A Central lê o registro do jogo, sabe seu nível e mostra o equipamento, as gemas e os pontos da árvore certos para agora." />
-      <div className="cards">
-        <section className="card framed">
-          <h3><MapPinned size={15} /> Agora</h3>
-          {!g.found ? (
-            <>
-              <p>Ainda não achei o registro do jogo. Ele aparece depois que você abre o Path of Exile 2 pela primeira vez.</p>
-              <button className="btn ghost small" onClick={() => bridge.chooseGameLog()}>
-                <FolderOpen size={14} /> Escolher o Client.txt
-              </button>
-            </>
-          ) : (
-            <>
-              <dl className="facts big">
-                <dt>Personagem</dt><dd>{g.charName ? `${g.charName} · nível ${g.charLevel}` : "suba um nível para eu reconhecer"}</dd>
-                <dt>Área</dt><dd>{g.zone ?? "—"}{g.areaLevel ? ` (nível ${g.areaLevel})` : ""}</dd>
-              </dl>
-              {verdict}
-            </>
+    <div className="home tool leveling">
+      <section className="lv-bar card framed">
+        <div className="lv-who">
+          <MapPinned size={18} className="gold" />
+          {g.found ? <CharPicker g={g} /> : (
+            <button className="btn ghost small" onClick={() => bridge.chooseGameLog()}><FolderOpen size={14} /> Escolher o Client.txt</button>
           )}
-          <div className="lvl-row">
-            <span className="lvl-num">{level}</span>
-            <input type="range" min={1} max={100} value={level} onChange={(e) => setManual(+e.target.value)} aria-label="Nível" />
+          {ch.isLive && g.zone && <span className="lv-zone">{g.zone}{g.areaLevel ? ` · área ${g.areaLevel}` : ""}</span>}
+          {verdict}
+        </div>
+        <div className="lv-level">
+          <div className={"lv-badge" + (manual !== null ? " manual" : "")}>
+            <small>Nível</small>
+            <b>{level}</b>
           </div>
-          {manual !== null && (
-            <button className="link" onClick={() => setManual(null)}><RefreshCw size={13} /> Voltar a seguir o personagem</button>
-          )}
-        </section>
-        <section className="card framed">
-          <h3><Gem size={15} /> Build que estou seguindo</h3>
-          {loading && <p className="hint"><RefreshCw size={13} className="spin" /> Buscando a build recomendada do {cls?.namePt}…</p>}
-          {error && !build && (
-            <>
-              <Err msg={error} />
-              <button className="btn ghost small" onClick={openPlan}><Import size={14} /> Importar uma build</button>
-            </>
-          )}
-          {build && (
-            <>
-              <p>
-                <b>{build.auto ? build.source?.title.replace(/ for Path of Exile 2.*$/i, "") : "Sua build importada"}</b>
-                {build.auto && <span className="hint"> · Maxroll</span>}
-              </p>
-              {st && <p>Etapa agora: <b>{st.title}</b></p>}
-              {next && <p className="hint">Próxima: <b>{next.title}</b> no nível {next.guessed ? "~" : ""}{next.minLevel}.</p>}
-              <div className="row">
-                <button className="btn gold small" onClick={() => setShowTree(true)}><Network size={14} /> Árvore da build</button>
-                <button className="btn ghost small" onClick={openPlan}><Import size={14} /> Trocar build</button>
-                {build.auto ? (
-                  <button className="icon-btn" title="Atualizar a build" onClick={() => refresh(true)}><RefreshCw size={14} /></button>
-                ) : (
-                  <button className="btn ghost small" onClick={() => refresh(true)}><Sparkles size={14} /> Usar a recomendada</button>
-                )}
+          <div className="lv-track">
+            <div className="lv-range">
+              <button className="lv-step" title="Um nível a menos" onClick={() => setManual(Math.max(1, level - 1))}>−</button>
+              <div className="lv-rail">
+                <input type="range" min={1} max={100} value={level} style={{ ["--p" as string]: `${level - 1}%` } as React.CSSProperties}
+                  onChange={(e) => setManual(+e.target.value)} aria-label="Nível" />
+                {stages.map((s, k) => (s.minLevel ?? 1) > 1 && (
+                  <i key={k} className={"lv-mark" + (k === i ? " on" : "")} style={{ left: `calc(${((s.minLevel ?? 1) - 1) / 99} * (100% - 14px) + 7px)` }}
+                    title={`${s.title}: nível ${s.minLevel}`} onClick={() => setManual(s.minLevel ?? 1)} />
+                ))}
               </div>
-            </>
+              <button className="lv-step" title="Um nível a mais" onClick={() => setManual(Math.min(100, level + 1))}>+</button>
+            </div>
+            <small className="lv-mode">
+              {manual !== null ? (
+                <>Vendo o nível {level} · <button className="link" onClick={() => setManual(null)}>voltar ao personagem{ch.level ? ` (nv ${ch.level})` : ""}</button></>
+              ) : ch.cur ? "Seguindo seu personagem · arraste para ver outro nível" : "Arraste para escolher o nível"}
+            </small>
+          </div>
+        </div>
+        <div className="lv-build">
+          {loading && <span className="hint"><RefreshCw size={13} className="spin" /> Buscando a build do {cls?.namePt}…</span>}
+          {error && !build && <Err msg={error} />}
+          {build && (
+            <span className="lv-build-name" title={build.source?.title}>
+              <b>{build.auto ? build.source?.title.replace(/ for Path of Exile 2.*$/i, "").replace(/ - Path of Exile 2.*$/i, "") : "Sua build importada"}</b>
+              {st && <small>Etapa: <b>{st.title}</b>{next ? ` · próxima no nv ${next.guessed ? "~" : ""}${next.minLevel}` : ""}</small>}
+            </span>
           )}
-        </section>
-        {st && (
-          <section className="card framed wide">
-            <h3><ShieldCheck size={15} /> Equipamento para o nível {level} · {st.title}</h3>
-            <GearDoll stage={st} prev={prev} areaLevel={g.areaLevel} openUrl={openUrl} />
+          <LangToggle />
+          <AccountButton charName={ch.cur?.name} stage={st} />
+          <button className="btn gold small" onClick={() => setShowTree(true)} disabled={!st}><Network size={14} /> Árvore</button>
+          <button className="btn ghost small" onClick={openPlan}><Import size={14} /> Trocar build</button>
+          {build && !build.auto && <button className="btn ghost small" onClick={() => refresh(true)}><Sparkles size={14} /> Usar a recomendada</button>}
+          {build?.auto && <button className="icon-btn" title="Atualizar a build" onClick={() => refresh(true)}><RefreshCw size={14} /></button>}
+        </div>
+      </section>
+      {st ? (
+        <div className="lv-grid">
+          <section className="card framed lv-gear">
+            <h3><ShieldCheck size={15} /> Equipamento · nível {level}</h3>
+            <GearDoll stage={st} prev={prev} areaLevel={ch.isLive ? g.areaLevel : undefined} openUrl={openUrl} />
           </section>
-        )}
-        {st && (
-          <section className="card framed wide">
-            <h3><Gem size={15} /> Gemas · {st.title}</h3>
-            <GemList stage={st} prev={prev} />
-            <p className="hint">As gemas vêm das <b>Uncut Skill Gems</b> e <b>Uncut Support Gems</b> que caem dos monstros: quanto maior o nível da área, maior o nível da gema.</p>
+          <section className="card framed lv-skills">
+            <h3><Gem size={15} /> Skills e gemas · {st.title}</h3>
+            <div className="lv-scroll"><SkillList stage={st} prev={prev} level={level} /></div>
           </section>
-        )}
-      </div>
+        </div>
+      ) : (
+        !loading && <p className="hint">Sem build ainda. Use “Trocar build” para importar uma, ou aguarde a Central buscar a recomendada.</p>
+      )}
       {showTree && (
         <TreeModal cls={cls} ascendancy={build?.ascendancy} path={st?.passives ?? []} level={level} onClose={() => setShowTree(false)} />
       )}
-    </Panel>
+    </div>
   );
 }
 /* ================================================================ item check */
@@ -410,7 +406,7 @@ function BuildPlan({ build, openUrl }: { build: ImportedBuild; openUrl: (t: stri
 
       <section className="card framed wide">
         <h3><Gem size={15} /> Gemas · {st.title}</h3>
-        <GemList stage={st} prev={prev} />
+        <GemList stage={st} prev={prev} level={level} />
       </section>
       {showTree && <TreeModal cls={cls} ascendancy={build.ascendancy} path={st.passives ?? []} level={level} onClose={() => setShowTree(false)} />}
     </>

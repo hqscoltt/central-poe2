@@ -30,7 +30,7 @@ import {
 } from "./data";
 import { Difficulty } from "./Onboarding";
 import { bridge, useChecks, useStored, type ImportedBuild, type Profile } from "./store";
-import { TrailerModal, TreeModal, classFromGame, stageIndex, useGame } from "./game";
+import { CharPicker, TrailerModal, TreeModal, stageIndex, useBuild, useChar, useGame } from "./game";
 
 export interface AppActions {
   profile: Profile;
@@ -51,15 +51,18 @@ const useApp = () => useContext(AppContext)!;
 export function HomePanel() {
   const app = useApp();
   const [checks, toggle] = useChecks();
-  const cls = CLASSES.find((c) => c.id === app.profile.classId) ?? CLASSES[0];
-  const asc = cls.ascendancies.find((a) => a.id === app.profile.ascendancyId);
+  const profileCls = CLASSES.find((c) => c.id === app.profile.classId) ?? CLASSES[0];
   const done = CHECKLIST.filter((_, i) => checks[i]).length;
   const g = useGame();
-  const gameCls = classFromGame(g.charClass);
+  const ch = useChar(g);
+  // the character in the game decides the class shown here; the profile is the fallback
+  const cls = ch.cls ?? profileCls;
+  const gameCls = ch.cls;
+  const asc = cls.ascendancies.find((a) => a.id === app.profile.ascendancyId || a.name === ch.cur?.cls);
   const [media, setMedia] = useState<"trailer" | "tree" | null>(null);
-  const [build] = useStored<ImportedBuild | null>("build", null);
+  const { build } = useBuild(cls.id);
   const [manual] = useStored<number | null>("planLevel", null);
-  const level = manual ?? g.charLevel ?? 1;
+  const level = manual ?? ch.level ?? 1;
   const usable = build && (!build.auto || build.classId === cls.id) ? build : null;
   const stage = usable?.stages?.length ? usable.stages[stageIndex(usable.stages, level)] : undefined;
 
@@ -70,13 +73,14 @@ export function HomePanel() {
         <span className="hero-art" style={{ backgroundImage: `url("${classArtUrl(cls)}")` }} />
         <span className="portrait" style={{ backgroundImage: `url("${classArtUrl(cls)}")` }} title={cls.namePt} />
         <div className="hero-text">
-          <small className="eyebrow">{g.charName ? "No jogo agora" : "Seu personagem"}</small>
-          <h2>{g.charName ?? app.profile.charName ?? `Meu ${cls.namePt}`}</h2>
+          <small className="eyebrow">{ch.isLive ? "No jogo agora" : ch.cur ? "Personagem escolhido" : "Seu personagem"}</small>
+          <h2>{ch.cur?.name ?? app.profile.charName ?? `Meu ${cls.namePt}`}</h2>
+          {ch.chars.length > 1 && <CharPicker g={g} />}
           <p>
             {cls.namePt} ({cls.name}){asc ? ` · ${asc.name}` : " · ascendência a escolher"}
-            {g.charLevel ? ` · nível ${g.charLevel}` : ""}
+            {ch.level ? ` · nível ${ch.level}` : ""}
           </p>
-          {g.zone && <p className="hero-zone"><MapPinned size={13} /> {g.zone}{g.areaLevel ? ` (área ${g.areaLevel})` : ""}</p>}
+          {ch.isLive && g.zone && <p className="hero-zone"><MapPinned size={13} /> {g.zone}{g.areaLevel ? ` (área ${g.areaLevel})` : ""}</p>}
           <Difficulty level={cls.difficulty} />
         </div>
         <div className="hero-actions">
@@ -94,17 +98,17 @@ export function HomePanel() {
           </button>
         </div>
       </section>
-      {gameCls && gameCls.id !== cls.id && (
+      {gameCls && gameCls.id !== profileCls.id && (
         <p className="verdict warn mismatch">
-          <AlertTriangle size={16} /> No jogo você está com {g.charName} ({gameCls.namePt}), mas a Central está em {cls.namePt}.
-          <button className="btn ghost small" onClick={() => app.setClass(gameCls.id, gameCls.ascendancies.find((a) => a.name === g.charClass)?.id)}>
+          <AlertTriangle size={16} /> Você está com {ch.cur?.name} ({gameCls.namePt}), mas os guias da Central estão em {profileCls.namePt}.
+          <button className="btn ghost small" onClick={() => app.setClass(gameCls.id, gameCls.ascendancies.find((a) => a.name === ch.cur?.cls)?.id)}>
             Usar {gameCls.namePt}
           </button>
         </p>
       )}
       {media === "trailer" && <TrailerModal cls={cls} onClose={() => setMedia(null)} />}
       {media === "tree" && (
-        <TreeModal cls={cls} ascendancy={build?.ascendancy ?? asc?.name} path={stage?.passives ?? []} level={level} onClose={() => setMedia(null)} />
+        <TreeModal cls={cls} ascendancy={usable?.ascendancy ?? asc?.name} path={stage?.passives ?? []} level={level} onClose={() => setMedia(null)} />
       )}
       <div className="cards">
         <section className="card framed">
