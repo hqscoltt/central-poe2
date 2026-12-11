@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+import { app } from "electron";
 import { autoUpdater } from "electron-updater";
 import type { ServerEvents } from "./server";
 import type { UpdateInfo } from "../../ipc/types";
@@ -17,6 +19,7 @@ export class AppUpdater {
 
   set info(info: UpdateInfo) {
     this._info = info;
+    this.central.emit("change", info);
     this.server.sendEventTo("broadcast", {
       name: "MAIN->CLIENT::updater-state",
       payload: info,
@@ -63,7 +66,10 @@ export class AppUpdater {
     autoUpdater.on("update-downloaded", (info: { version: string }) => {
       this.info = { state: "update-downloaded", version: info.version };
     });
-    // on('download-progress') https://github.com/electron-userland/electron-builder/issues/2521
+    autoUpdater.on("download-progress", (p: { percent: number }) => {
+      this.progress = p.percent;
+      this.central.emit("change", this._info);
+    });
   }
 
   checkAtStartup() {
@@ -73,7 +79,13 @@ export class AppUpdater {
     }
   }
 
-  private check = async () => {
+  // Central PoE2: updates come from our own GitHub releases (electron-builder.yml
+  // `publish`), never from the original Exiled Exchange 2.
+  public readonly central = new EventEmitter();
+  public progress = 0;
+
+  check = async () => {
+    if (!app.isPackaged) return;
     try {
       await autoUpdater.checkForUpdates();
     } catch {

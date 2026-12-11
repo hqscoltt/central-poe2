@@ -1,23 +1,35 @@
+﻿appId: "local.central-poe2"
+# Updates are read from this repository's GitHub releases (see src/central/config.ts)
 publish:
-  - "github"
-productName: "Exiled Exchange 2"
+  provider: "github"
+  owner: "hqscoltt"
+  repo: "central-poe2"
+  releaseType: "release"
+productName: "Central PoE2"
 npmRebuild: false
 files:
   - "package.json"
   - from: "dist"
     to: "."
-    filter: ["main.js", "vision.js"]
+    filter: ["main.js", "vision.js", "central-preload.js", "central/**"]
   - from: "../renderer/dist"
     to: "."
+extraFiles:
+  - from: "../LICENSE"
+    to: "LICENSE.Exiled-Exchange-2.txt"
 extraMetadata:
   main: "main.js"
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  createDesktopShortcut: "always"
+  createStartMenuShortcut: true
+  shortcutName: "Central PoE2"
+  # keep the user's choices (class, layout, checklist) when uninstalling/updating
+  deleteAppDataOnUninstall: false
 win:
   target:
     - "nsis"
-    - "portable"
 linux:
   target:
     - "AppImage"

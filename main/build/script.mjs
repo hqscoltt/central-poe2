@@ -25,6 +25,16 @@ const visionBuild = await esbuild.build({
   outfile: 'dist/vision.js'
 })
 
+// Central PoE2 window preload (sandboxed: only `electron` may be required)
+await esbuild.build({
+  entryPoints: ['src/central/preload.ts'],
+  bundle: true,
+  minify: !isDev,
+  platform: 'node',
+  external: ['electron'],
+  outfile: 'dist/central-preload.js'
+})
+
 const mainContext = await esbuild.context({
   entryPoints: ['src/main.ts'],
   bundle: true,

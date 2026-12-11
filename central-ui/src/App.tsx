@@ -1,0 +1,292 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  DockviewReact,
+  type DockviewApi,
+  type DockviewReadyEvent,
+  type DockviewTheme,
+  type IDockviewHeaderActionsProps,
+} from "dockview-react";
+import {
+  BookOpen,
+  House,
+  LayoutGrid,
+  Maximize2,
+  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PictureInPicture2,
+  Play,
+  UserCog,
+} from "lucide-react";
+import { CLASSES, SITES, classGuideUrl } from "./data";
+import { Onboarding } from "./Onboarding";
+import poe2Icon from "./poe2-icon.png";
+import { NotificationBell } from "./Bell";
+import { AppContext, HomePanel, SitePanel, type AppActions } from "./panels";
+import { bridge, clearLayout, readLayout, saveLayout, useProfile, useSidebarPinned } from "./store";
+
+const theme: DockviewTheme = { name: "central", className: "dockview-theme-central" };
+
+const components = { home: HomePanel, site: SitePanel };
+
+function Watermark() {
+  return (
+    <div className="watermark">
+      <LayoutGrid size={42} strokeWidth={1} />
+      <p>Escolha algo no menu ao lado para abrir uma janela.</p>
+    </div>
+  );
+}
+
+function GroupActions({ containerApi, group, location }: IDockviewHeaderActionsProps) {
+  const [maximized, setMaximized] = useState(group.api.isMaximized());
+  useEffect(() => {
+    const d = containerApi.onDidMaximizedGroupChange(() => setMaximized(group.api.isMaximized()));
+    return () => d.dispose();
+  }, [containerApi, group]);
+  const inGrid = (location?.type ?? "grid") === "grid";
+  return (
+    <div className="group-actions">
+      {inGrid && (
+        <button
+          className="icon-btn"
+          title="Destacar (janela flutuante)"
+          onClick={() => containerApi.addFloatingGroup(group, { width: 720, height: 480 })}
+        >
+          <PictureInPicture2 size={14} />
+        </button>
+      )}
+      {inGrid && (
+        <button
+          className="icon-btn"
+          title={maximized ? "Restaurar" : "Maximizar"}
+          onClick={() => (maximized ? group.api.exitMaximized() : group.api.maximize())}
+        >
+          {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Webviews swallow the mouse, so while the user drags or resizes a window
+ * we make them ignore pointer events (see .dv-busy in styles.css). */
+function useBusyWhileDragging() {
+  useEffect(() => {
+    const on = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest(".dv-tabs-and-actions-container, .dv-sash, .dv-floating-titlebar, .dv-resize-handle, .dv-resize-container"))
+        document.body.classList.add("dv-busy");
+    };
+    const off = () => document.body.classList.remove("dv-busy");
+    document.addEventListener("pointerdown", on, true);
+    document.addEventListener("dragstart", () => document.body.classList.add("dv-busy"), true);
+    for (const ev of ["pointerup", "dragend", "drop"]) window.addEventListener(ev, off, true);
+    return () => {
+      document.removeEventListener("pointerdown", on, true);
+      for (const ev of ["pointerup", "dragend", "drop"]) window.removeEventListener(ev, off, true);
+    };
+  }, []);
+}
+
+export function App() {
+  const [profile, setProfile] = useProfile();
+  const [editing, setEditing] = useState(false);
+  const [active, setActive] = useState<string | undefined>("home");
+  const apiRef = useRef<DockviewApi | null>(null);
+  useBusyWhileDragging();
+
+  // Side menu: closed (icons only) unless pinned; opens over the content while
+  // the mouse is on it, closes shortly after the mouse leaves.
+  const [pinned, setPinned] = useSidebarPinned();
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const hover = useCallback((inside: boolean) => {
+    window.clearTimeout(hoverTimer.current);
+    // never pop open while a window is being dragged
+    if (inside && document.body.classList.contains("dv-busy")) return;
+    hoverTimer.current = window.setTimeout(() => setHoverOpen(inside), inside ? 120 : 280);
+  }, []);
+
+  const cls = CLASSES.find((c) => c.id === profile?.classId);
+
+  const open = useCallback((id: string, title: string, component: "home" | "site", url?: string) => {
+    const api = apiRef.current;
+    if (!api) return;
+    const existing = api.getPanel(id);
+    if (existing) {
+      existing.api.setActive();
+      return;
+    }
+    api.addPanel({
+      id,
+      title,
+      component,
+      params: url ? { url } : {},
+      renderer: "always",
+    });
+  }, []);
+
+  const openHome = useCallback(() => open("home", "Início", "home"), [open]);
+  const openGuide = useCallback(() => {
+    if (!cls) return;
+    open("guide", `Guia ${cls.namePt}`, "site", classGuideUrl(cls));
+  }, [cls, open]);
+  const openSite = useCallback(
+    (id: string) => {
+      const s = SITES.find((x) => x.id === id);
+      if (s) open(s.id, s.title, "site", s.url);
+    },
+    [open],
+  );
+  const openUrl = useCallback(
+    (title: string, url: string) => open("url:" + url, title, "site", url),
+    [open],
+  );
+
+  const resetLayout = useCallback(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    api.clear();
+    clearLayout();
+    openHome();
+  }, [openHome]);
+
+  const onReady = useCallback(
+    (e: DockviewReadyEvent) => {
+      apiRef.current = e.api;
+      const saved = readLayout();
+      let restored = false;
+      if (saved) {
+        try {
+          e.api.fromJSON(saved as never);
+          restored = e.api.panels.length > 0;
+        } catch {
+          clearLayout();
+        }
+      }
+      if (!restored) {
+        e.api.addPanel({ id: "home", title: "Início", component: "home", renderer: "always" });
+      }
+      let timer: number | undefined;
+      e.api.onDidLayoutChange(() => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => saveLayout(e.api.toJSON()), 400);
+      });
+      e.api.onDidActivePanelChange((ev) => setActive(ev.panel?.id));
+      setActive(e.api.activePanel?.id);
+    },
+    [],
+  );
+
+  const actions: AppActions | null = useMemo(
+    () =>
+      profile
+        ? { profile, openSite, openGuide, openUrl, editProfile: () => setEditing(true) }
+        : null,
+    [profile, openSite, openGuide, openUrl],
+  );
+
+  if (!profile || editing || !actions) {
+    return (
+      <div className="app-onboarding">
+        <Onboarding
+          initial={profile}
+          onCancel={profile ? () => setEditing(false) : undefined}
+          onDone={(p) => {
+            const changed = p.classId !== profile?.classId;
+            setProfile(p);
+            setEditing(false);
+            // the class guide tab belongs to the old class: close it
+            if (changed) apiRef.current?.getPanel("guide")?.api.close();
+          }}
+        />
+      </div>
+    );
+  }
+
+  const NavBtn = ({
+    id,
+    label,
+    hint,
+    icon: Icon,
+    onClick,
+  }: {
+    id: string;
+    label: string;
+    hint: string;
+    icon: typeof House;
+    onClick: () => void;
+  }) => (
+    <button className={"nav" + (active === id ? " active" : "")} onClick={onClick} title={`${label}: ${hint}`}>
+      <span className="ico"><Icon size={18} strokeWidth={1.5} /></span>
+      <span className="txt"><b>{label}</b><small>{hint}</small></span>
+    </button>
+  );
+
+  const ClassIcon = cls?.icon ?? BookOpen;
+  const expanded = pinned || hoverOpen;
+
+  return (
+    <AppContext.Provider value={actions}>
+      <div className={"shell" + (pinned ? " pinned" : "")}>
+        <div className="side-slot" />
+        <aside
+          className={"sidebar" + (expanded ? " expanded" : " collapsed") + (!pinned && hoverOpen ? " floating" : "")}
+          onMouseEnter={() => hover(true)}
+          onMouseLeave={() => hover(false)}
+        >
+          <button
+            className="pin-btn"
+            onClick={() => {
+              setPinned(!pinned);
+              setHoverOpen(false);
+            }}
+            title={pinned ? "Recolher o menu (abre ao passar o mouse)" : "Deixar o menu sempre aberto"}
+          >
+            {pinned ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+          </button>
+          <div className="crest">
+            <img className="game-logo" src={poe2Icon} alt="Path of Exile 2" draggable={false} />
+            <div className="crest-text">
+              <h1>Central PoE2</h1>
+              <p>{profile.charName ?? cls?.namePt}</p>
+            </div>
+            <NotificationBell />
+          </div>
+          <nav>
+            <NavBtn id="home" label="Início" hint="Seu painel" icon={House} onClick={openHome} />
+            <NavBtn id="guide" label={`Guia ${cls?.namePt ?? ""}`} hint="Passo a passo" icon={BookOpen} onClick={openGuide} />
+            <div className="nav-sep" />
+            {SITES.map((s) => (
+              <NavBtn key={s.id} id={s.id} label={s.title} hint={s.hint} icon={s.icon} onClick={() => openSite(s.id)} />
+            ))}
+          </nav>
+          <div className="side-foot">
+            <button className="mini" onClick={resetLayout} title="Fechar tudo e voltar ao Início">
+              <LayoutGrid size={15} /> <span>Organizar</span>
+            </button>
+            <button className="mini" onClick={() => setEditing(true)} title="Trocar classe e personagem">
+              <UserCog size={15} /> <span>Classe</span>
+            </button>
+          </div>
+          <button className="pob" onClick={() => bridge.launchPob()} title="Abrir o Path of Building">
+            <Play size={16} fill="currentColor" />
+            <span className="pob-txt">Path of Building<small>planejar a build</small></span>
+          </button>
+        </aside>
+        <main className="dock">
+          <DockviewReact
+            theme={theme}
+            components={components}
+            onReady={onReady}
+            rightHeaderActionsComponent={GroupActions}
+            watermarkComponent={Watermark}
+            defaultRenderer="always"
+            floatingGroupBounds="boundedWithinViewport"
+          />
+        </main>
+      </div>
+    </AppContext.Provider>
+  );
+}

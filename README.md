@@ -1,50 +1,39 @@
-# ![Perfect Jewelers Orb](./renderer/public/images/jeweler.png) Exiled Exchange 2
+# Central PoE2
 
-[![GitHub Downloads (specific asset, latest release)](https://img.shields.io/github/downloads/kvan7/exiled-exchange-2/latest/Exiled-Exchange-2-Setup-0.16.3.exe?style=plastic&link=https%3A%2F%2Ftooomm.github.io%2Fgithub-release-stats%2F%3Fusername%3Dkvan7%26repository%3DExiled-Exchange-2)](https://tooomm.github.io/github-release-stats/?username=kvan7&repository=Exiled-Exchange-2)
-[![GitHub Tag](https://img.shields.io/github/v/tag/kvan7/exiled-exchange-2?style=plastic&label=latest%20version)](https://github.com/Kvan7/Exiled-Exchange-2/releases/latest)
-[![GitHub commits since latest release (branch)](https://img.shields.io/github/commits-since/kvan7/exiled-exchange-2/latest/dev?style=plastic)](https://github.com/Kvan7/Exiled-Exchange-2/commits/dev/)
-[![Translation status](https://translate.codeberg.org/widget/exiled-exchange-2/svg-badge.svg)](https://translate.codeberg.org/engage/exiled-exchange-2/)
+Tudo de Path of Exile 2 num programa só, em português, feito para quem está começando.
 
-Path of Exile 2 overlay program for price checking items, among many other loved features.
+- **Escolha sua classe** na primeira vez e receba dicas, ascendências e o guia certo para ela.
+- **Sites dentro do programa** (builds, ranking, mercado, filtro de loot, banco de dados, craft, wiki), em janelas que você arrasta, junta lado a lado ou solta flutuando — ótimo para quem tem 1 monitor.
+- **Preço de item no jogo**: passe o mouse no item e aperte `Ctrl + D`.
+- **Botão do Path of Building** para planejar a build.
+- **Sininho de novidades**: avisa quando saem notícias do jogo e versões novas do Path of Building, do filtro NeverSink e do próprio programa (com aviso no Windows, se quiser).
+- **Atualiza sozinho** e lembra tudo o que você deixou aberto.
 
-Fork of [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade).
+## Baixar
 
-The ONLY official download sites are <https://kvan7.github.io/Exiled-Exchange-2/download> or <https://github.com/Kvan7/Exiled-Exchange-2/releases>, any other locations are not official and may be malicious.
+Pegue o instalador `Central PoE2 Setup x.y.z.exe` na página de [Releases](../../releases/latest).
 
-## Moving from POE1/Awakened PoE Trade
+> Não instale junto com o Exiled Exchange 2 original: os dois usam o mesmo atalho `Ctrl + D`.
 
-1. Download latest release from [releases](https://github.com/Kvan7/exiled-exchange-2/releases)
-2. Run installer
-3. Run Exiled Exchange 2
-4. Launch PoE2 to generate correct files
-5. Quit PoE2 and EE2 after seeing the banner popup that EE2 loaded
-6. Copy `apt-data` from `%APPDATA%\awakened-poe-trade` to `%APPDATA%\exiled-exchange-2` to copy your previous settings
-  - Resulting directory structure should look like this:
-  - `%APPDATA%\exiled-exchange-2\apt-data\`
-    - `config.json`
-7. Edit `config.json` and change the value of "windowTitle": "Path of Exile" to instead be "Path of Exile 2", otherwise it will open only for poe1
-8. Start Exiled Exchange 2 and PoE2
+## Regras do jogo
 
-## FAQ
+O programa só lê o item que o próprio jogo copia (`Ctrl + C`). Não lê a memória do jogo e não aperta teclas por você.
 
-<https://kvan7.github.io/Exiled-Exchange-2/faq>
+## Créditos e licença
 
-## Tool showcase
+Baseado no [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) (Kvan7), que por sua vez vem do
+[Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade) (SnosMe). Licença MIT — veja [LICENSE](LICENSE).
+O README original está em [README.Exiled-Exchange-2.md](README.Exiled-Exchange-2.md).
 
-| Gem                                                | Rare                                                 | Unique                                                   | Currency                                                     |
-| -------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------ |
-| ![Gem Check](./docs/reference-images/GemCheck.png) | ![Rare Check](./docs/reference-images/RareCheck.png) | ![Unique Check](./docs/reference-images/UniqueCheck.png) | ![Currency Check](./docs/reference-images/CurrencyCheck.png) |
+Path of Exile é marca da Grinding Gear Games. Este é um projeto de fã, sem ligação com a GGG.
 
-### Development
+## Desenvolvimento
 
-See [DEVELOPING.md](./DEVELOPING.md)
+```
+cd renderer   && npm install && npm run make-index-files && npm run build
+cd central-ui && npm install && npm run build
+cd main       && npm install && npm run build && npx electron-builder build --win nsis
+```
 
-### Acknowledgments
-
-- [awakened-poe-trade](https://github.com/SnosMe/awakened-poe-trade)
-- [libuiohook](https://github.com/kwhat/libuiohook)
-- [RePoE](https://github.com/brather1ng/RePoE)
-- [poeprices.info](https://www.poeprices.info/)
-- [poe.ninja](https://poe.ninja/)
-
-![graph](https://i.imgur.com/MATqhv7.png)
+Para publicar uma versão: aumente `version` em `main/package.json` e envie o instalador, o
+`latest.yml` e o `.blockmap` de `main/dist` para uma Release com a tag `vX.Y.Z`.

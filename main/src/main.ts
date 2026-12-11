@@ -16,10 +16,20 @@ import { GameLogWatcher } from "./host-files/GameLogWatcher";
 import { HttpProxy } from "./proxy";
 import { installExtension, VUEJS_DEVTOOLS } from "electron-devtools-installer";
 import { FileWriter } from "./host-files/FileWriter";
+import { CentralWindow } from "./central/CentralWindow";
+import { APP_ID } from "./central/config";
 
 if (!app.requestSingleInstanceLock()) {
   app.exit();
 }
+
+// Windows toasts need the same id the installer gives the shortcut
+app.setAppUserModelId(APP_ID);
+const central = new CentralWindow();
+// Opening the program again while it runs brings the Central window forward.
+app.on("second-instance", () => central.show());
+// Keep running in the tray when the Central window is closed.
+app.on("window-all-closed", () => {});
 
 if (process.platform !== "darwin") {
   app.disableHardwareAcceleration();
@@ -64,10 +74,17 @@ let tray: AppTray;
 
   app.on("ready", async () => {
     tray = new AppTray(eventPipe);
+    tray.onOpenCentral = () => central.show();
+    central.show();
     const logger = new Logger(eventPipe);
     const gameConfig = new GameConfig(eventPipe, logger);
     const poeWindow = new GameWindow();
     const appUpdater = new AppUpdater(eventPipe);
+    central.attachUpdater(appUpdater);
+    central.startBackgroundWork();
+    // the overlay normally triggers the first check; do it here too so the
+    // Central gets updates even when the game was never opened
+    setTimeout(() => appUpdater.checkAtStartup(), 15000);
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const _httpProxy = new HttpProxy(server, logger);
     const fileWriter = new FileWriter(eventPipe, logger);

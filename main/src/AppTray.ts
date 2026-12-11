@@ -23,7 +23,8 @@ export class AppTray {
     }
 
     this.tray = new Tray(trayImage);
-    this.tray.setToolTip(`Exiled Exchange 2 v${app.getVersion()}`);
+    this.tray.setToolTip(`Central PoE2 v${app.getVersion()}`);
+    this.tray.on("double-click", () => this.onOpenCentral?.());
     this.rebuildMenu();
 
     server.onEventAnyClient("CLIENT->MAIN::user-action", ({ action }) => {
@@ -33,8 +34,15 @@ export class AppTray {
     });
   }
 
+  onOpenCentral?: () => void;
+
   rebuildMenu() {
     const contextMenu = Menu.buildFromTemplate([
+      {
+        label: "Abrir Central PoE2",
+        click: () => this.onOpenCentral?.(),
+      },
+      { type: "separator" },
       {
         label: "Settings/League",
         click: () => {
