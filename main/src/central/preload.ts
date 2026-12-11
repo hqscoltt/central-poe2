@@ -16,4 +16,18 @@ contextBridge.exposeInMainWorld("central", {
   setWindowsNotifications: (on: boolean) => ipcRenderer.invoke("central:set-win-notify", on),
   checkForUpdates: () => ipcRenderer.invoke("central:check-update"),
   installUpdate: () => ipcRenderer.invoke("central:install-update"),
+  // tools: each returns { ok: true, data } or { ok: false, error }
+  readClipboard: () => ipcRenderer.invoke("central:clipboard"),
+  gameState: () => ipcRenderer.invoke("central:game-state"),
+  chooseGameLog: () => ipcRenderer.invoke("central:game-choose-log"),
+  onGame: (cb: (s: unknown) => void) => {
+    const listener = (_: unknown, s: unknown) => cb(s);
+    ipcRenderer.on("central:game", listener);
+    return () => ipcRenderer.removeListener("central:game", listener);
+  },
+  filterStatus: () => ipcRenderer.invoke("central:filter-status"),
+  installFilter: (file: string, auto: boolean) => ipcRenderer.invoke("central:filter-install", file, auto),
+  setFilterAuto: (auto: boolean) => ipcRenderer.invoke("central:filter-auto", auto),
+  economy: (league?: string) => ipcRenderer.invoke("central:economy", league),
+  importBuild: (text: string) => ipcRenderer.invoke("central:build-import", text),
 });

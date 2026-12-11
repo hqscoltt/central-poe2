@@ -6,6 +6,7 @@ import type { AppUpdater } from "../AppUpdater";
 import type { UpdateInfo } from "../../../ipc/types";
 import { centralSettings, type WindowState } from "./settings";
 import { Notifications } from "./Notifications";
+import { CentralTools } from "./tools";
 
 const SITE_PARTITION = "persist:central-sites";
 
@@ -16,12 +17,21 @@ function isWeb(url: string) {
 export class CentralWindow {
   private window?: BrowserWindow;
   readonly notifications = new Notifications();
+  readonly tools = new CentralTools();
   private updater?: AppUpdater;
   private notifiedReady?: string;
 
   constructor() {
     this.notifications.onClick = () => this.show();
     this.notifications.on("change", () => this.pushState());
+    this.tools.attach(() => this.window);
+    this.tools.onFilterUpdated = (tag) =>
+      this.notifications.push({
+        id: "filter-updated:" + tag,
+        kind: "tool",
+        title: `Filtro NeverSink atualizado (${tag})`,
+        body: "No jogo, abra Opções → Game → Item Filter e clique no botão de recarregar ao lado do filtro.",
+      });
 
     ipcMain.handle("central:pob", () => this.launchPob());
     ipcMain.handle("central:pob-choose", () => this.choosePob());
@@ -58,6 +68,7 @@ export class CentralWindow {
 
   startBackgroundWork() {
     this.notifications.start();
+    this.tools.start();
   }
 
   private state() {

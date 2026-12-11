@@ -1,0 +1,350 @@
+// Central PoE2 tools that need Node or the network: game log, loot filter,
+// prices, build import. Everything here only reads public data or the game's
+// own log file; nothing touches the game process.
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { EventEmitter } from "node:events";
+import { app, clipboard, dialog, ipcMain, net, type BrowserWindow } from "electron";
+import { jsonStore } from "./settings";
+
+const UA = { "User-Agent": "central-poe2" };
+
+async function getJson<T>(url: string): Promise<T> {
+  const res = await net.fetch(url, { headers: { ...UA, Accept: "application/json" } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+async function getText(url: string): Promise<string> {
+  const res = await net.fetch(url, { headers: UA });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
+const store = jsonStore<{
+  logPath?: string;
+  filter?: { file: string; tag: string; installedAt: number; auto: boolean };
+}>("central-tools.json", {});
+
+/* ================================================================ game log */
+
+export interface GameState {
+  logPath?: string;
+  found: boolean;
+  zone?: string;
+  areaLevel?: number;
+  charName?: string;
+  charClass?: string;
+  charLevel?: number;
+  updatedAt?: number;
+}
+
+function steamLibraries(): string[] {
+  const roots = ["C:\\Program Files (x86)\\Steam", "C:\\Program Files\\Steam"];
+  const out = new Set<string>();
+  for (const r of roots) {
+    out.add(r);
+    try {
+      const vdf = fs.readFileSync(path.join(r, "steamapps", "libraryfolders.vdf"), "utf8");
+      for (const m of vdf.matchAll(/"path"\s+"([^"]+)"/g)) out.add(m[1].replace(/\\\\/g, "\\"));
+    } catch {
+      /* no steam here */
+    }
+  }
+  return [...out];
+}
+
+function findClientLog(): string | undefined {
+  const saved = store.read().logPath;
+  if (saved && fs.existsSync(saved)) return saved;
+  const candidates = [
+    ...steamLibraries().map((l) => path.join(l, "steamapps", "common", "Path of Exile 2", "logs", "Client.txt")),
+    "C:\\Program Files (x86)\\Grinding Gear Games\\Path of Exile 2\\logs\\Client.txt",
+    "C:\\Program Files\\Grinding Gear Games\\Path of Exile 2\\logs\\Client.txt",
+  ];
+  return candidates.find((c) => fs.existsSync(c));
+}
+
+export class GameLog extends EventEmitter {
+  state: GameState = { found: false };
+  private file?: string;
+  private pos = 0;
+  private timer?: NodeJS.Timeout;
+
+  start() {
+    this.attach(findClientLog());
+    // the log only appears after the game runs once: look again from time to time
+    this.timer = setInterval(() => this.tick(), 1000);
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  private searchCountdown = 0;
+  private tick() {
+    if (!this.file) {
+      if (--this.searchCountdown > 0) return;
+      this.searchCountdown = 30;
+      const f = findClientLog();
+      if (f) this.attach(f);
+      return;
+    }
+    let size: number;
+    try {
+      size = fs.statSync(this.file).size;
+    } catch {
+      return;
+    }
+    if (size < this.pos) this.pos = 0; // log was cleared
+    if (size === this.pos) return;
+    this.readRange(this.pos, size);
+    this.pos = size;
+  }
+
+  attach(file: string | undefined) {
+    this.file = file;
+    this.state = { found: !!file, logPath: file };
+    if (file) {
+      try {
+        const size = fs.statSync(file).size;
+        // the last part of the log is enough to know where the player is now
+        this.readRange(Math.max(0, size - 512 * 1024), size);
+        this.pos = size;
+      } catch {
+        this.state.found = false;
+      }
+    }
+    this.emit("change", this.state);
+  }
+
+  private readRange(from: number, to: number) {
+    const fd = fs.openSync(this.file!, "r");
+    try {
+      const buf = Buffer.alloc(to - from);
+      fs.readSync(fd, buf, 0, buf.length, from);
+      let changed = false;
+      for (const line of buf.toString("utf8").split(/\r?\n/)) changed = this.parse(line) || changed;
+      if (changed) {
+        this.state.updatedAt = Date.now();
+        this.emit("change", this.state);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  private parse(line: string): boolean {
+    let m = line.match(/Generating level (\d+) area "([^"]+)"/);
+    if (m) {
+      this.state.areaLevel = Number(m[1]);
+      return true;
+    }
+    m = line.match(/\] : You have entered (.+?)\.?\s*$/) ?? line.match(/\[SCENE\] Set Source \[(.+?)\]/);
+    if (m && m[1] !== "(null)" && m[1] !== "(unknown)") {
+      this.state.zone = m[1];
+      return true;
+    }
+    m = line.match(/\] : (\S+) \(([^)]+)\) is now level (\d+)/);
+    if (m) {
+      this.state.charName = m[1];
+      this.state.charClass = m[2];
+      this.state.charLevel = Number(m[3]);
+      return true;
+    }
+    return false;
+  }
+}
+
+/* ================================================================ loot filter */
+
+const FILTER_REPO = "NeverSinkDev/NeverSink-Filter-for-PoE2";
+export const FILTER_LEVELS = [
+  { file: "NeverSink's filter 2 - 0-SOFT.filter", name: "Suave", hint: "Mostra quase tudo. Bom nas primeiras horas." },
+  { file: "NeverSink's filter 2 - 1-REGULAR.filter", name: "Normal", hint: "Recomendado para quem está começando." },
+  { file: "NeverSink's filter 2 - 2-SEMI-STRICT.filter", name: "Semi-rígido", hint: "Esconde mais lixo. Bom no fim dos atos." },
+  { file: "NeverSink's filter 2 - 3-STRICT.filter", name: "Rígido", hint: "Para o endgame (mapas)." },
+  { file: "NeverSink's filter 2 - 4-VERY-STRICT.filter", name: "Muito rígido", hint: "Endgame avançado: só o que vale dinheiro." },
+];
+
+const filterDir = () => path.join(app.getPath("documents"), "My Games", "Path of Exile 2");
+
+async function latestFilterTag(): Promise<string> {
+  const r = await getJson<{ tag_name: string }>(`https://api.github.com/repos/${FILTER_REPO}/releases/latest`);
+  return r.tag_name;
+}
+
+async function installFilter(file: string, auto: boolean) {
+  if (!FILTER_LEVELS.some((l) => l.file === file)) throw new Error("filtro desconhecido");
+  const [text, tag] = await Promise.all([
+    getText(`https://raw.githubusercontent.com/${FILTER_REPO}/main/${encodeURIComponent(file)}`),
+    latestFilterTag().catch(() => "?"),
+  ]);
+  if (!/^\s*(#|Show|Hide)/m.test(text)) throw new Error("o arquivo baixado não parece um filtro");
+  fs.mkdirSync(filterDir(), { recursive: true });
+  fs.writeFileSync(path.join(filterDir(), file), text, "utf8");
+  store.update({ filter: { file, tag, installedAt: Date.now(), auto } });
+}
+
+function filterStatus() {
+  const f = store.read().filter;
+  const dir = filterDir();
+  return {
+    dir,
+    gameFolderFound: fs.existsSync(dir),
+    levels: FILTER_LEVELS,
+    installed: f && fs.existsSync(path.join(dir, f.file)) ? f : undefined,
+  };
+}
+
+async function autoUpdateFilter(onUpdated: (tag: string) => void) {
+  const f = store.read().filter;
+  if (!f?.auto) return;
+  try {
+    const tag = await latestFilterTag();
+    if (tag !== f.tag) {
+      await installFilter(f.file, true);
+      onUpdated(tag);
+    }
+  } catch {
+    /* offline: try again later */
+  }
+}
+
+/* ================================================================ prices */
+
+interface NinjaOverview {
+  core?: { items?: NinjaItem[]; rates?: Record<string, number>; primary?: string; secondary?: string };
+  items?: NinjaItem[];
+  lines?: Record<string, unknown>[];
+}
+interface NinjaItem {
+  id: string;
+  name?: string;
+  image?: string;
+}
+
+async function economy(league?: string) {
+  const leagues = await getJson<{ id: string; name: string }[]>("https://poe.ninja/poe2/api/economy/leagues");
+  const lg = league && leagues.some((l) => l.id === league) ? league : leagues[0]?.id;
+  if (!lg) return { leagues, league: lg, rows: [] };
+  const data = await getJson<NinjaOverview>(
+    `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${encodeURIComponent(lg)}&type=Currency`,
+  );
+  const items = [...(data.core?.items ?? []), ...(data.items ?? [])];
+  const icon = (u?: string) => (!u ? undefined : u.startsWith("http") ? u : `https://web.poecdn.com${u.startsWith("/") ? "" : "/"}${u}`);
+  const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : undefined);
+  const rows = (data.lines ?? [])
+    .map((l) => {
+      const id = String(l.id ?? l.itemId ?? "");
+      const it = items.find((i) => i.id === id);
+      const spark = (l.sparkline ?? l.sparkLine) as { totalChange?: number } | undefined;
+      return {
+        id,
+        name: it?.name ?? String(l.name ?? id),
+        icon: icon(it?.image ?? (l.icon as string | undefined)),
+        value: num(l.primaryValue) ?? num(l.chaosValue) ?? num(l.value),
+        change: num(spark?.totalChange),
+      };
+    })
+    .filter((r) => r.value !== undefined)
+    .sort((a, b) => b.value! - a.value!);
+  return { leagues, league: lg, primary: data.core?.primary ?? "chaos", rows };
+}
+
+/* ================================================================ build import */
+
+function decodePob(code: string) {
+  const clean = code.trim().replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+  const xml = zlib.inflateSync(Buffer.from(clean, "base64")).toString("utf8");
+  const attr = (tag: string, name: string) => (tag.match(new RegExp(`\\b${name}="([^"]*)"`)) ?? [])[1];
+  const buildTag = (xml.match(/<Build\b[^>]*>/) ?? [""])[0];
+  const groups: { label: string; gems: { name: string; level?: string }[] }[] = [];
+  for (const m of xml.matchAll(/<Skill\b([^>]*)>([\s\S]*?)<\/Skill>/g)) {
+    if (attr(m[1], "enabled") === "false") continue;
+    const gems = [...m[2].matchAll(/<Gem\b([^>]*)\/?>/g)]
+      .filter((g) => attr(g[1], "enabled") !== "false")
+      .map((g) => ({ name: attr(g[1], "nameSpec") ?? attr(g[1], "skillId") ?? "?", level: attr(g[1], "level") }));
+    if (gems.length) groups.push({ label: attr(m[1], "label") ?? "", gems });
+  }
+  return {
+    className: attr(buildTag, "className"),
+    ascendancy: attr(buildTag, "ascendClassName"),
+    level: attr(buildTag, "level"),
+    groups,
+  };
+}
+
+async function importBuild(input: string) {
+  const s = input.trim();
+  let code = s;
+  let m: RegExpMatchArray | null;
+  if ((m = s.match(/pobb\.in\/([\w-]+)/))) code = await getText(`https://pobb.in/${m[1]}/raw`);
+  else if ((m = s.match(/pastebin\.com\/(?:raw\/)?(\w+)/))) code = await getText(`https://pastebin.com/raw/${m[1]}`);
+  else if (/^https?:\/\//.test(s)) throw new Error("link não suportado: use um link do pobb.in, do pastebin ou o código do Path of Building");
+  try {
+    return decodePob(code);
+  } catch {
+    throw new Error("não consegui ler esse código de build");
+  }
+}
+
+/* ================================================================ wiring */
+
+export class CentralTools {
+  readonly gameLog = new GameLog();
+  private win?: () => BrowserWindow | undefined;
+  onFilterUpdated?: (tag: string) => void;
+
+  constructor() {
+    const handle = (ch: string, fn: (...a: never[]) => unknown) =>
+      ipcMain.handle(ch, async (_e, ...args) => {
+        try {
+          return { ok: true, data: await (fn as (...a: unknown[]) => unknown)(...args) };
+        } catch (e) {
+          return { ok: false, error: (e as Error).message };
+        }
+      });
+
+    handle("central:clipboard", () => clipboard.readText());
+    handle("central:game-state", () => this.gameLog.state);
+    handle("central:game-choose-log", async () => {
+      const r = await dialog.showOpenDialog(this.win?.()!, {
+        title: "Onde está o Client.txt do Path of Exile 2? (pasta do jogo → logs)",
+        filters: [{ name: "Client.txt", extensions: ["txt"] }],
+        properties: ["openFile"],
+      });
+      if (r.canceled || !r.filePaths[0]) return this.gameLog.state;
+      store.update({ logPath: r.filePaths[0] });
+      this.gameLog.attach(r.filePaths[0]);
+      return this.gameLog.state;
+    });
+    handle("central:filter-status", () => filterStatus());
+    handle("central:filter-install", async (file: string, auto: boolean) => {
+      await installFilter(file, auto);
+      return filterStatus();
+    });
+    handle("central:filter-auto", (auto: boolean) => {
+      const f = store.read().filter;
+      if (f) store.update({ filter: { ...f, auto } });
+      return filterStatus();
+    });
+    handle("central:economy", (league?: string) => economy(league));
+    handle("central:build-import", (text: string) => importBuild(text));
+  }
+
+  attach(getWin: () => BrowserWindow | undefined) {
+    this.win = getWin;
+    this.gameLog.on("change", (s: GameState) => {
+      const w = getWin();
+      if (w && !w.isDestroyed()) w.webContents.send("central:game", s);
+    });
+  }
+
+  start() {
+    this.gameLog.start();
+    const check = () => autoUpdateFilter((tag) => this.onFilterUpdated?.(tag));
+    setTimeout(check, 20_000);
+    setInterval(check, 6 * 60 * 60 * 1000);
+  }
+}

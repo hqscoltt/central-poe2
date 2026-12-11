@@ -3,6 +3,7 @@ import {
   Bomb,
   BookOpen,
   Coins,
+  Compass,
   Crosshair,
   Database,
   Funnel,
@@ -26,6 +27,9 @@ export interface Ascendancy {
   later?: boolean;
 }
 
+export type Stat = "str" | "dex" | "int";
+export type Def = "armour" | "evasion" | "es";
+
 export interface ClassInfo {
   id: string;
   name: string;
@@ -39,6 +43,10 @@ export interface ClassInfo {
   style: string;
   tips: string[];
   ascendancies: Ascendancy[];
+  /** attributes and defences the class wants on items (used by "Esse item serve?") */
+  wants: { stats: Stat[]; defs: Def[] };
+  /** official GGG video on YouTube, when one is known */
+  trailer?: string;
   /** best beginner guide for the class, when one is known */
   guide?: { title: string; url: string };
 }
@@ -48,6 +56,8 @@ const maxrollClass = (id: string) => `https://maxroll.gg/poe2/build-guides/${id}
 export const CLASSES: ClassInfo[] = [
   {
     id: "shadow",
+    wants: { stats: ["dex", "int"], defs: ["evasion", "es"] },
+    trailer: "FD-lo79LtAM",
     name: "Shadow",
     namePt: "Sombra",
     icon: Moon,
@@ -73,6 +83,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "duelist",
+    wants: { stats: ["str", "dex"], defs: ["armour", "evasion"] },
     name: "Duelist",
     namePt: "Duelista",
     icon: Swords,
@@ -94,6 +105,8 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "ranger",
+    wants: { stats: ["dex"], defs: ["evasion"] },
+    trailer: "TCGYmk5Srv4",
     name: "Ranger",
     namePt: "Patrulheira",
     icon: Crosshair,
@@ -115,6 +128,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "huntress",
+    wants: { stats: ["dex"], defs: ["evasion"] },
     name: "Huntress",
     namePt: "Caçadora",
     icon: Target,
@@ -137,6 +151,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "mercenary",
+    wants: { stats: ["str", "dex"], defs: ["armour", "evasion"] },
     name: "Mercenary",
     namePt: "Mercenário",
     icon: Bomb,
@@ -159,6 +174,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "monk",
+    wants: { stats: ["dex", "int"], defs: ["evasion", "es"] },
     name: "Monk",
     namePt: "Monge",
     icon: Hand,
@@ -181,6 +197,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "sorceress",
+    wants: { stats: ["int"], defs: ["es"] },
     name: "Sorceress",
     namePt: "Feiticeira",
     icon: WandSparkles,
@@ -203,6 +220,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "witch",
+    wants: { stats: ["int"], defs: ["es"] },
     name: "Witch",
     namePt: "Bruxa",
     icon: Skull,
@@ -225,6 +243,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "warrior",
+    wants: { stats: ["str"], defs: ["armour"] },
     name: "Warrior",
     namePt: "Guerreiro",
     icon: Hammer,
@@ -247,6 +266,8 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "druid",
+    wants: { stats: ["str", "int"], defs: ["armour", "es"] },
+    trailer: "HUsjULYd2q8",
     name: "Druid",
     namePt: "Druida",
     icon: PawPrint,
@@ -270,6 +291,14 @@ export const CLASSES: ClassInfo[] = [
 
 export const classGuideUrl = (c: ClassInfo) => c.guide?.url ?? maxrollClass(c.id);
 export const classBuildsUrl = (c: ClassInfo) => maxrollClass(c.id);
+/** class artwork, loaded from Maxroll at run time (not shipped with the app) */
+export const classArtUrl = (c: ClassInfo) => `https://assets-ng.maxroll.gg/wordpress/${c.name}Class-img1.webp`;
+export const classTrailerUrl = (c: ClassInfo) =>
+  c.trailer
+    ? `https://www.youtube.com/watch?v=${c.trailer}`
+    : `https://www.youtube.com/results?search_query=${encodeURIComponent(`Path of Exile 2 ${c.name} trailer`)}`;
+export const PASSIVE_TREE_URL = "https://www.pathofexile.com/passive-skill-tree/poe2";
+export const classDbUrl = (c: ClassInfo) => `https://poe2db.tw/us/${c.name}`;
 
 export interface SiteInfo {
   id: string;
@@ -281,6 +310,7 @@ export interface SiteInfo {
 
 export const SITES: SiteInfo[] = [
   { id: "builds", title: "Builds", hint: "Todos os guias (Maxroll)", icon: ScrollText, url: "https://maxroll.gg/poe2/build-guides" },
+  { id: "mobalytics", title: "Mobalytics", hint: "Builds e guias de nível", icon: Compass, url: "https://mobalytics.gg/poe-2" },
   { id: "ninja", title: "Ranking", hint: "O que os melhores usam", icon: Trophy, url: "https://poe.ninja/poe2/builds" },
   { id: "trade", title: "Mercado", hint: "Comprar e vender itens", icon: Coins, url: "https://www.pathofexile.com/trade2" },
   { id: "filtro", title: "Filtro de Loot", hint: "Seguir o NeverSink", icon: Funnel, url: "https://www.pathofexile.com/item-filter/ladder/follower/type/PoE2" },

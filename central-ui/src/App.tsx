@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   DockviewReact,
   type DockviewApi,
@@ -8,7 +8,12 @@ import {
 } from "dockview-react";
 import {
   BookOpen,
+  Funnel,
   House,
+  Import,
+  MapPinned,
+  ShieldCheck,
+  TrendingUp,
   LayoutGrid,
   Maximize2,
   Minimize2,
@@ -23,11 +28,29 @@ import { Onboarding } from "./Onboarding";
 import poe2Icon from "./poe2-icon.png";
 import { NotificationBell } from "./Bell";
 import { AppContext, HomePanel, SitePanel, type AppActions } from "./panels";
+import { BuildPanel, EconomyPanel, FilterPanel, ItemCheckPanel, LevelingPanel } from "./tools";
 import { bridge, clearLayout, readLayout, saveLayout, useProfile, useSidebarPinned } from "./store";
 
 const theme: DockviewTheme = { name: "central", className: "dockview-theme-central" };
 
-const components = { home: HomePanel, site: SitePanel };
+const useA = () => useContext(AppContext)!;
+const components = {
+  home: HomePanel,
+  site: SitePanel,
+  "t-leveling": () => { const a = useA(); return <LevelingPanel profile={a.profile} openUrl={a.openUrl} />; },
+  "t-item": () => <ItemCheckPanel profile={useA().profile} />,
+  "t-filter": () => <FilterPanel openUrl={useA().openUrl} />,
+  "t-build": () => { const a = useA(); return <BuildPanel profile={a.profile} openUrl={a.openUrl} onUseClass={a.setClass} />; },
+  "t-economy": () => <EconomyPanel openUrl={useA().openUrl} />,
+};
+
+const TOOLS = [
+  { id: "t-leveling", title: "Leveling", hint: "Onde você está no jogo", icon: MapPinned },
+  { id: "t-item", title: "Esse item serve?", hint: "Confere para a sua classe", icon: ShieldCheck },
+  { id: "t-filter", title: "Filtro de Loot", hint: "Instalar o NeverSink", icon: Funnel },
+  { id: "t-build", title: "Importar build", hint: "Gemas de uma build", icon: Import },
+  { id: "t-economy", title: "Economia", hint: "Preço das moedas", icon: TrendingUp },
+];
 
 function Watermark() {
   return (
@@ -110,7 +133,7 @@ export function App() {
 
   const cls = CLASSES.find((c) => c.id === profile?.classId);
 
-  const open = useCallback((id: string, title: string, component: "home" | "site", url?: string) => {
+  const open = useCallback((id: string, title: string, component: string, url?: string) => {
     const api = apiRef.current;
     if (!api) return;
     const existing = api.getPanel(id);
@@ -182,9 +205,19 @@ export function App() {
   const actions: AppActions | null = useMemo(
     () =>
       profile
-        ? { profile, openSite, openGuide, openUrl, editProfile: () => setEditing(true) }
+        ? {
+            profile,
+            openSite,
+            openGuide,
+            openUrl,
+            editProfile: () => setEditing(true),
+            setClass: (classId: string, ascendancyId?: string) => {
+              setProfile({ ...profile, classId, ascendancyId });
+              apiRef.current?.getPanel("guide")?.api.close();
+            },
+          }
         : null,
-    [profile, openSite, openGuide, openUrl],
+    [profile, openSite, openGuide, openUrl, setProfile],
   );
 
   if (!profile || editing || !actions) {
@@ -224,13 +257,13 @@ export function App() {
     </button>
   );
 
-  const ClassIcon = cls?.icon ?? BookOpen;
   const expanded = pinned || hoverOpen;
 
   return (
     <AppContext.Provider value={actions}>
       <div className={"shell" + (pinned ? " pinned" : "")}>
         <div className="side-slot" />
+        {/* Every row keeps its icon at the same x: closing the menu only clips the right side. */}
         <aside
           className={"sidebar" + (expanded ? " expanded" : " collapsed") + (!pinned && hoverOpen ? " floating" : "")}
           onMouseEnter={() => hover(true)}
@@ -252,28 +285,28 @@ export function App() {
               <h1>Central PoE2</h1>
               <p>{profile.charName ?? cls?.namePt}</p>
             </div>
-            <NotificationBell />
           </div>
           <nav>
+            <NotificationBell />
             <NavBtn id="home" label="Início" hint="Seu painel" icon={House} onClick={openHome} />
             <NavBtn id="guide" label={`Guia ${cls?.namePt ?? ""}`} hint="Passo a passo" icon={BookOpen} onClick={openGuide} />
             <div className="nav-sep" />
-            {SITES.map((s) => (
+            {TOOLS.map((tl) => (
+              <NavBtn key={tl.id} id={tl.id} label={tl.title} hint={tl.hint} icon={tl.icon} onClick={() => open(tl.id, tl.title, tl.id)} />
+            ))}
+            <div className="nav-sep" />
+            {SITES.filter((s) => s.id !== "filtro").map((s) => (
               <NavBtn key={s.id} id={s.id} label={s.title} hint={s.hint} icon={s.icon} onClick={() => openSite(s.id)} />
             ))}
           </nav>
           <div className="side-foot">
-            <button className="mini" onClick={resetLayout} title="Fechar tudo e voltar ao Início">
-              <LayoutGrid size={15} /> <span>Organizar</span>
-            </button>
-            <button className="mini" onClick={() => setEditing(true)} title="Trocar classe e personagem">
-              <UserCog size={15} /> <span>Classe</span>
+            <NavBtn id="-layout" label="Organizar" hint="Fechar tudo e voltar ao Início" icon={LayoutGrid} onClick={resetLayout} />
+            <NavBtn id="-class" label="Trocar classe" hint="Classe e personagem" icon={UserCog} onClick={() => setEditing(true)} />
+            <button className="nav pob" onClick={() => bridge.launchPob()} title="Abrir o Path of Building">
+              <span className="ico"><Play size={16} fill="currentColor" /></span>
+              <span className="txt"><b>Path of Building</b><small>planejar a build</small></span>
             </button>
           </div>
-          <button className="pob" onClick={() => bridge.launchPob()} title="Abrir o Path of Building">
-            <Play size={16} fill="currentColor" />
-            <span className="pob-txt">Path of Building<small>planejar a build</small></span>
-          </button>
         </aside>
         <main className="dock">
           <DockviewReact

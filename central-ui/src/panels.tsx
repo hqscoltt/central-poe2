@@ -7,13 +7,27 @@ import {
   Check,
   ExternalLink,
   Keyboard,
+  Languages,
   ListChecks,
+  Network,
+  Play,
   RefreshCw,
   ScrollText,
   Shield,
   Sparkles,
 } from "lucide-react";
-import { CHECKLIST, CLASSES, GOLDEN_RULES, SITES, classBuildsUrl, classGuideUrl } from "./data";
+import {
+  CHECKLIST,
+  CLASSES,
+  GOLDEN_RULES,
+  PASSIVE_TREE_URL,
+  SITES,
+  classArtUrl,
+  classBuildsUrl,
+  classDbUrl,
+  classGuideUrl,
+  classTrailerUrl,
+} from "./data";
 import { Difficulty } from "./Onboarding";
 import { bridge, useChecks, type Profile } from "./store";
 
@@ -23,6 +37,7 @@ export interface AppActions {
   openGuide: () => void;
   openUrl: (title: string, url: string) => void;
   editProfile: () => void;
+  setClass: (classId: string, ascendancyId?: string) => void;
 }
 
 export const AppContext = createContext<AppActions | null>(null);
@@ -41,6 +56,7 @@ export function HomePanel() {
   return (
     <div className="home">
       <section className="hero card framed">
+        <span className="hero-art" style={{ backgroundImage: `url("${classArtUrl(cls)}")` }} />
         <span className="hero-icon">
           <Icon size={40} strokeWidth={1.25} />
         </span>
@@ -55,6 +71,12 @@ export function HomePanel() {
         <div className="hero-actions">
           <button className="btn gold" onClick={app.openGuide}>
             <BookOpen size={16} /> Abrir guia da classe
+          </button>
+          <button className="btn ghost" onClick={() => app.openUrl(`Trailer ${cls.namePt}`, classTrailerUrl(cls))}>
+            <Play size={15} fill="currentColor" /> Trailer
+          </button>
+          <button className="btn ghost" onClick={() => app.openUrl("Árvore de passivas", PASSIVE_TREE_URL)}>
+            <Network size={15} /> Árvore
           </button>
           <button className="btn ghost" onClick={app.editProfile}>
             Trocar classe
@@ -71,6 +93,11 @@ export function HomePanel() {
             <dt>Atributos</dt><dd>{cls.attributes}</dd>
             <dt>Defesa</dt><dd>{cls.defense}</dd>
           </dl>
+          <div className="link-row">
+            <button className="link" onClick={() => app.openUrl(`${cls.name} no poe2db`, classDbUrl(cls))}>
+              <Network size={14} /> Habilidades e ascendências do {cls.namePt} (poe2db)
+            </button>
+          </div>
         </section>
 
         <section className="card framed">
@@ -151,6 +178,34 @@ interface WebviewTag extends HTMLElement {
   loadURL(url: string): Promise<void>;
 }
 
+/* Google Translate proxy: https://www.site.com/a → https://www-site-com.translate.goog/a?_x_tr_… */
+const TR_SUFFIX = ".translate.goog";
+export function isTranslated(url: string) {
+  try {
+    return new URL(url).hostname.endsWith(TR_SUFFIX);
+  } catch {
+    return false;
+  }
+}
+export function toTranslated(url: string) {
+  const u = new URL(url);
+  if (u.hostname.endsWith(TR_SUFFIX)) return url;
+  u.hostname = u.hostname.replace(/-/g, "--").replace(/\./g, "-") + TR_SUFFIX;
+  u.searchParams.set("_x_tr_sl", "auto");
+  u.searchParams.set("_x_tr_tl", "pt");
+  u.searchParams.set("_x_tr_hl", "pt-BR");
+  u.searchParams.set("_x_tr_pto", "wapp");
+  return u.toString();
+}
+export function toOriginal(url: string) {
+  const u = new URL(url);
+  if (!u.hostname.endsWith(TR_SUFFIX)) return url;
+  const h = u.hostname.slice(0, -TR_SUFFIX.length);
+  u.hostname = h.replace(/--/g, "\u0000").replace(/-/g, ".").replace(/\u0000/g, "-");
+  for (const k of [...u.searchParams.keys()]) if (k.startsWith("_x_tr_")) u.searchParams.delete(k);
+  return u.toString();
+}
+
 export function SitePanel({ params, api }: IDockviewPanelProps<{ url: string }>) {
   const ref = useRef<WebviewTag>(null);
   const [loading, setLoading] = useState(true);
@@ -189,9 +244,11 @@ export function SitePanel({ params, api }: IDockviewPanelProps<{ url: string }>)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const translated = isTranslated(currentUrl);
+  const original = translated ? toOriginal(currentUrl) : currentUrl;
   let host = "";
   try {
-    host = new URL(currentUrl).host.replace(/^www\./, "");
+    host = new URL(original).host.replace(/^www\./, "");
   } catch {
     /* ignore */
   }
@@ -208,8 +265,15 @@ export function SitePanel({ params, api }: IDockviewPanelProps<{ url: string }>)
         <button className="icon-btn" title="Recarregar" onClick={() => ref.current?.reload()}>
           <RefreshCw size={15} className={loading ? "spin" : ""} />
         </button>
-        <span className="site-host" title={currentUrl}>{host}</span>
-        <button className="icon-btn" title="Abrir no navegador" onClick={() => bridge.openExternal(currentUrl)}>
+        <span className="site-host" title={original}>{host}{translated && <em> · traduzido</em>}</span>
+        <button
+          className={"tr-btn" + (translated ? " on" : "")}
+          title={translated ? "Voltar ao site original (sem tradução)" : "Traduzir esta página para português (Google Tradutor). Login e compras funcionam melhor no original."}
+          onClick={() => ref.current?.loadURL(translated ? toOriginal(currentUrl) : toTranslated(currentUrl))}
+        >
+          <Languages size={15} /> {translated ? "Original" : "Traduzir"}
+        </button>
+        <button className="icon-btn" title="Abrir no navegador" onClick={() => bridge.openExternal(original)}>
           <ExternalLink size={15} />
         </button>
       </div>

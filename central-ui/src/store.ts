@@ -97,6 +97,57 @@ interface CentralBridge {
   setWindowsNotifications(on: boolean): Promise<void>;
   checkForUpdates(): Promise<void>;
   installUpdate(): Promise<void>;
+  readClipboard(): Promise<Result<string>>;
+  gameState(): Promise<Result<GameState>>;
+  chooseGameLog(): Promise<Result<GameState>>;
+  onGame(cb: (s: GameState) => void): () => void;
+  filterStatus(): Promise<Result<FilterStatus>>;
+  installFilter(file: string, auto: boolean): Promise<Result<FilterStatus>>;
+  setFilterAuto(auto: boolean): Promise<Result<FilterStatus>>;
+  economy(league?: string): Promise<Result<Economy>>;
+  importBuild(text: string): Promise<Result<ImportedBuild>>;
+}
+
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+
+export interface GameState {
+  logPath?: string;
+  found: boolean;
+  zone?: string;
+  areaLevel?: number;
+  charName?: string;
+  charClass?: string;
+  charLevel?: number;
+  updatedAt?: number;
+}
+
+export interface FilterStatus {
+  dir: string;
+  gameFolderFound: boolean;
+  levels: { file: string; name: string; hint: string }[];
+  installed?: { file: string; tag: string; installedAt: number; auto: boolean };
+}
+
+export interface Economy {
+  leagues: { id: string; name: string }[];
+  league?: string;
+  primary?: string;
+  rows: { id: string; name: string; icon?: string; value?: number; change?: number }[];
+}
+
+export interface ImportedBuild {
+  className?: string;
+  ascendancy?: string;
+  level?: string;
+  groups: { label: string; gems: { name: string; level?: string }[] }[];
+}
+
+const offline = <T,>(): Promise<Result<T>> =>
+  Promise.resolve({ ok: false, error: "disponível só no programa instalado" });
+
+/** small persisted value for tool panels (last build, chosen league…) */
+export function useStored<T>(key: string, fallback: T) {
+  return usePersisted<T>("central.tool." + key, fallback);
 }
 
 declare global {
@@ -124,6 +175,15 @@ export const bridge: CentralBridge = {
   setWindowsNotifications: (on) => window.central?.setWindowsNotifications(on) ?? Promise.resolve(),
   checkForUpdates: () => window.central?.checkForUpdates() ?? Promise.resolve(),
   installUpdate: () => window.central?.installUpdate() ?? Promise.resolve(),
+  readClipboard: () => window.central?.readClipboard() ?? offline(),
+  gameState: () => window.central?.gameState() ?? offline(),
+  chooseGameLog: () => window.central?.chooseGameLog() ?? offline(),
+  onGame: (cb) => window.central?.onGame(cb) ?? (() => {}),
+  filterStatus: () => window.central?.filterStatus() ?? offline(),
+  installFilter: (f, a) => window.central?.installFilter(f, a) ?? offline(),
+  setFilterAuto: (a) => window.central?.setFilterAuto(a) ?? offline(),
+  economy: (l) => window.central?.economy(l) ?? offline(),
+  importBuild: (t) => window.central?.importBuild(t) ?? offline(),
 };
 
 export function useNotifyState() {

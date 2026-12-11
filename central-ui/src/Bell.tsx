@@ -116,9 +116,15 @@ export function NotificationBell() {
 
   return (
     <div className="bell" ref={ref}>
-      <button className={"icon-btn bell-btn" + (unread ? " has" : "")} title="Notificações" onClick={toggle}>
-        {unread ? <BellRing size={18} strokeWidth={1.5} /> : <Bell size={18} strokeWidth={1.5} />}
-        {unread > 0 && <span className="badge">{unread > 9 ? "9+" : unread}</span>}
+      <button className={"nav bell-btn" + (unread ? " has" : "") + (open ? " active" : "")} title="Notificações" onClick={toggle}>
+        <span className="ico">
+          {unread ? <BellRing size={18} strokeWidth={1.5} /> : <Bell size={18} strokeWidth={1.5} />}
+          {unread > 0 && <span className="badge">{unread > 9 ? "9+" : unread}</span>}
+        </span>
+        <span className="txt">
+          <b>Novidades</b>
+          <small>{unread ? `${unread} nova${unread > 1 ? "s" : ""}` : "Nada novo"}</small>
+        </span>
       </button>
       {open && (
         <div className="bell-pop">
