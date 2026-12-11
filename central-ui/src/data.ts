@@ -83,6 +83,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "duelist",
+    trailer: "vA2-Unx51N4",
     wants: { stats: ["str", "dex"], defs: ["armour", "evasion"] },
     name: "Duelist",
     namePt: "Duelista",
@@ -128,6 +129,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "huntress",
+    trailer: "MKX1aPd6LjQ",
     wants: { stats: ["dex"], defs: ["evasion"] },
     name: "Huntress",
     namePt: "Caçadora",
@@ -151,6 +153,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "mercenary",
+    trailer: "mU7mLtj7nxU",
     wants: { stats: ["str", "dex"], defs: ["armour", "evasion"] },
     name: "Mercenary",
     namePt: "Mercenário",
@@ -174,6 +177,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "monk",
+    trailer: "cOZJcWgntiM",
     wants: { stats: ["dex", "int"], defs: ["evasion", "es"] },
     name: "Monk",
     namePt: "Monge",
@@ -197,6 +201,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "sorceress",
+    trailer: "0VZsq_vJjGk",
     wants: { stats: ["int"], defs: ["es"] },
     name: "Sorceress",
     namePt: "Feiticeira",
@@ -220,6 +225,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "witch",
+    trailer: "82CGiyshJ0c",
     wants: { stats: ["int"], defs: ["es"] },
     name: "Witch",
     namePt: "Bruxa",
@@ -243,6 +249,7 @@ export const CLASSES: ClassInfo[] = [
   },
   {
     id: "warrior",
+    trailer: "MKX1aPd6LjQ",
     wants: { stats: ["str"], defs: ["armour"] },
     name: "Warrior",
     namePt: "Guerreiro",
@@ -293,6 +300,9 @@ export const classGuideUrl = (c: ClassInfo) => c.guide?.url ?? maxrollClass(c.id
 export const classBuildsUrl = (c: ClassInfo) => maxrollClass(c.id);
 /** class artwork, loaded from Maxroll at run time (not shipped with the app) */
 export const classArtUrl = (c: ClassInfo) => `https://assets-ng.maxroll.gg/wordpress/${c.name}Class-img1.webp`;
+/** plays inside the app, without the YouTube page around it */
+export const classTrailerEmbed = (c: ClassInfo) =>
+  `https://www.youtube.com/embed/${c.trailer ?? "NpK-q2hoazc"}?autoplay=1&rel=0&modestbranding=1&hl=pt-BR&cc_lang_pref=pt`;
 export const classTrailerUrl = (c: ClassInfo) =>
   c.trailer
     ? `https://www.youtube.com/watch?v=${c.trailer}`

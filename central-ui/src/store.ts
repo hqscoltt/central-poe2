@@ -118,7 +118,13 @@ interface CentralBridge {
   setFilterAuto(auto: boolean): Promise<Result<FilterStatus>>;
   economy(league?: string): Promise<Result<Economy>>;
   importBuild(text: string): Promise<Result<ImportedBuild>>;
+  classPlan(classId: string, force?: boolean): Promise<Result<ImportedBuild>>;
+  passiveTree(): Promise<Result<PassiveTree>>;
 }
+
+/** [id, x, y, kind, name, stats, ascendancy]: kind s start, k keystone, n notable, j jewel, a attribute, o normal */
+export type TreeNode = [number, number, number, string, string, string[], string?];
+export interface PassiveTree { version: string; nodes: TreeNode[]; edges: [number, number][]; starts: Record<string, number>; bounds: [number, number, number, number] }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -154,10 +160,17 @@ export interface ImportedBuild {
   groups: GemGroup[];
   /** leveling stages (skill set + item set pairs); missing on builds imported by 1.0 */
   stages?: BuildStage[];
+  /** recommended build pulled automatically for the class */
+  auto?: boolean;
+  classId?: string;
+  source?: { title: string; url: string };
 }
-export interface GemGroup { label: string; gems: { name: string; level?: string }[] }
-export interface BuildItem { slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[] }
-export interface BuildStage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[] }
+export interface GemGroup { label: string; gems: { name: string; level?: string; icon?: string }[] }
+export interface BuildItem {
+  slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[];
+  icon?: string; dropLevel?: number; dropText?: string; note?: string; runes?: string[];
+}
+export interface BuildStage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[]; passives?: number[] }
 
 const offline = <T,>(): Promise<Result<T>> =>
   Promise.resolve({ ok: false, error: "disponível só no programa instalado" });
@@ -201,6 +214,8 @@ export const bridge: CentralBridge = {
   setFilterAuto: (a) => window.central?.setFilterAuto(a) ?? offline(),
   economy: (l) => window.central?.economy(l) ?? offline(),
   importBuild: (t) => window.central?.importBuild(t) ?? offline(),
+  classPlan: (c, f) => window.central?.classPlan(c, f) ?? offline(),
+  passiveTree: () => window.central?.passiveTree() ?? offline(),
 };
 
 export function useNotifyState() {

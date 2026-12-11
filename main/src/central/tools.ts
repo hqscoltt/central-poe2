@@ -1,6 +1,8 @@
 // Central PoE2 tools that need Node or the network: game log, loot filter,
 // prices, build import. Everything here only reads public data or the game's
 // own log file; nothing touches the game process.
+import { classPlan } from "./plans";
+import { passiveTree } from "./tree";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -259,7 +261,7 @@ const unxml = (s: string) =>
 
 interface GemGroup { label: string; gems: { name: string; level?: string }[] }
 interface BuildItem { slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[] }
-interface Stage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[] }
+interface Stage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[]; passives?: number[] }
 
 const ACT_LEVEL: Record<string, number> = { "1": 1, "2": 15, "3": 28, "4": 40, "5": 50, "6": 55 };
 
@@ -342,7 +344,9 @@ function decodePob(code: string) {
   };
   const itemSets = [...xml.matchAll(/<ItemSet\b([^>]*)>([\s\S]*?)<\/ItemSet>/g)].map((m) => ({ title: attr(m[1], "title") ?? "", items: readSlots(m[2]) }));
   if (!itemSets.length) itemSets.push({ title: "", items: readSlots(xml) });
-  const specs = [...xml.matchAll(/<Spec\b([^>]*)>/g)].map((m) => attr(m[1], "title") ?? "");
+  const specTags = [...xml.matchAll(/<Spec\b([^>]*)>/g)].map((m) => m[1]);
+  const specs = specTags.map((s) => attr(s, "title") ?? "");
+  const specNodes = specTags.map((s) => (attr(s, "nodes") ?? "").split(",").map(Number).filter((n) => n > 0));
 
   const n = Math.max(skillSets.length, itemSets.length);
   const stages: Stage[] = [];
@@ -350,7 +354,8 @@ function decodePob(code: string) {
     const sk = skillSets[Math.min(i, skillSets.length - 1)];
     const it = itemSets[Math.min(i, itemSets.length - 1)];
     const title = (skillSets[i]?.title || itemSets[i]?.title || specs[i] || "").trim();
-    stages.push({ title: title || (n > 1 ? `Etapa ${i + 1}` : "Build"), minLevel: stageLevel(title), groups: sk.groups, items: it.items });
+    const passives = specNodes.length ? specNodes[Math.min(i, specNodes.length - 1)] : undefined;
+    stages.push({ title: title || (n > 1 ? `Etapa ${i + 1}` : "Build"), minLevel: stageLevel(title), groups: sk.groups, items: it.items, passives });
   }
   // stages without a level in the title: spread them between their neighbours
   const top = Math.max(+(attr(buildTag, "level") ?? 0) || 70, 2);
@@ -429,6 +434,8 @@ export class CentralTools {
     });
     handle("central:economy", (league?: string) => economy(league));
     handle("central:build-import", (text: string) => importBuild(text));
+    handle("central:class-plan", (classId: string, force?: boolean) => classPlan(classId, !!force));
+    handle("central:tree", () => passiveTree());
   }
 
   attach(getWin: () => BrowserWindow | undefined) {

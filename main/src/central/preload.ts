@@ -30,4 +30,6 @@ contextBridge.exposeInMainWorld("central", {
   setFilterAuto: (auto: boolean) => ipcRenderer.invoke("central:filter-auto", auto),
   economy: (league?: string) => ipcRenderer.invoke("central:economy", league),
   importBuild: (text: string) => ipcRenderer.invoke("central:build-import", text),
+  classPlan: (classId: string, force?: boolean) => ipcRenderer.invoke("central:class-plan", classId, force),
+  passiveTree: () => ipcRenderer.invoke("central:tree"),
 });

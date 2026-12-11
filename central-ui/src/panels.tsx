@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -9,6 +10,7 @@ import {
   Keyboard,
   Languages,
   ListChecks,
+  MapPinned,
   Network,
   Play,
   RefreshCw,
@@ -20,16 +22,15 @@ import {
   CHECKLIST,
   CLASSES,
   GOLDEN_RULES,
-  PASSIVE_TREE_URL,
   SITES,
   classArtUrl,
   classBuildsUrl,
   classDbUrl,
   classGuideUrl,
-  classTrailerUrl,
 } from "./data";
 import { Difficulty } from "./Onboarding";
-import { bridge, useChecks, type Profile } from "./store";
+import { bridge, useChecks, useStored, type ImportedBuild, type Profile } from "./store";
+import { TrailerModal, TreeModal, classFromGame, stageIndex, useGame } from "./game";
 
 export interface AppActions {
   profile: Profile;
@@ -39,6 +40,7 @@ export interface AppActions {
   editProfile: () => void;
   setClass: (classId: string, ascendancyId?: string) => void;
   openPlan: () => void;
+  openLeveling: () => void;
 }
 
 export const AppContext = createContext<AppActions | null>(null);
@@ -52,31 +54,39 @@ export function HomePanel() {
   const cls = CLASSES.find((c) => c.id === app.profile.classId) ?? CLASSES[0];
   const asc = cls.ascendancies.find((a) => a.id === app.profile.ascendancyId);
   const done = CHECKLIST.filter((_, i) => checks[i]).length;
-  const Icon = cls.icon;
+  const g = useGame();
+  const gameCls = classFromGame(g.charClass);
+  const [media, setMedia] = useState<"trailer" | "tree" | null>(null);
+  const [build] = useStored<ImportedBuild | null>("build", null);
+  const [manual] = useStored<number | null>("planLevel", null);
+  const level = manual ?? g.charLevel ?? 1;
+  const usable = build && (!build.auto || build.classId === cls.id) ? build : null;
+  const stage = usable?.stages?.length ? usable.stages[stageIndex(usable.stages, level)] : undefined;
 
   return (
-    <div className="home">
+    <div className="home has-art">
+      <div className="home-art" style={{ backgroundImage: `url("${classArtUrl(cls)}")` }} />
       <section className="hero card framed">
         <span className="hero-art" style={{ backgroundImage: `url("${classArtUrl(cls)}")` }} />
-        <span className="hero-icon">
-          <Icon size={40} strokeWidth={1.25} />
-        </span>
+        <span className="portrait" style={{ backgroundImage: `url("${classArtUrl(cls)}")` }} title={cls.namePt} />
         <div className="hero-text">
-          <small className="eyebrow">Seu personagem</small>
-          <h2>{app.profile.charName ?? `Meu ${cls.namePt}`}</h2>
+          <small className="eyebrow">{g.charName ? "No jogo agora" : "Seu personagem"}</small>
+          <h2>{g.charName ?? app.profile.charName ?? `Meu ${cls.namePt}`}</h2>
           <p>
             {cls.namePt} ({cls.name}){asc ? ` · ${asc.name}` : " · ascendência a escolher"}
+            {g.charLevel ? ` · nível ${g.charLevel}` : ""}
           </p>
+          {g.zone && <p className="hero-zone"><MapPinned size={13} /> {g.zone}{g.areaLevel ? ` (área ${g.areaLevel})` : ""}</p>}
           <Difficulty level={cls.difficulty} />
         </div>
         <div className="hero-actions">
-          <button className="btn gold" onClick={app.openGuide}>
-            <BookOpen size={16} /> Abrir guia da classe
+          <button className="btn gold" onClick={app.openLeveling}>
+            <MapPinned size={16} /> Meu leveling
           </button>
-          <button className="btn ghost" onClick={() => app.openUrl(`Trailer ${cls.namePt}`, classTrailerUrl(cls))}>
+          <button className="btn ghost" onClick={() => setMedia("trailer")}>
             <Play size={15} fill="currentColor" /> Trailer
           </button>
-          <button className="btn ghost" onClick={() => app.openUrl("Árvore de passivas", PASSIVE_TREE_URL)}>
+          <button className="btn ghost" onClick={() => setMedia("tree")}>
             <Network size={15} /> Árvore
           </button>
           <button className="btn ghost" onClick={app.editProfile}>
@@ -84,7 +94,18 @@ export function HomePanel() {
           </button>
         </div>
       </section>
-
+      {gameCls && gameCls.id !== cls.id && (
+        <p className="verdict warn mismatch">
+          <AlertTriangle size={16} /> No jogo você está com {g.charName} ({gameCls.namePt}), mas a Central está em {cls.namePt}.
+          <button className="btn ghost small" onClick={() => app.setClass(gameCls.id, gameCls.ascendancies.find((a) => a.name === g.charClass)?.id)}>
+            Usar {gameCls.namePt}
+          </button>
+        </p>
+      )}
+      {media === "trailer" && <TrailerModal cls={cls} onClose={() => setMedia(null)} />}
+      {media === "tree" && (
+        <TreeModal cls={cls} ascendancy={build?.ascendancy ?? asc?.name} path={stage?.passives ?? []} level={level} onClose={() => setMedia(null)} />
+      )}
       <div className="cards">
         <section className="card framed">
           <h3><Sparkles size={15} /> Como o {cls.namePt} joga</h3>

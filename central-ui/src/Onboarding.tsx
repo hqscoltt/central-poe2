@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Network, Play, Sparkles, X } from "lucide-react";
-import { CLASSES, PASSIVE_TREE_URL, classArtUrl, classTrailerUrl, type ClassInfo } from "./data";
+import { CLASSES, classArtUrl, type ClassInfo } from "./data";
+import { TrailerModal, TreeModal } from "./game";
 import type { Profile } from "./store";
 
 const DIFFICULTY = ["", "Fácil para iniciante", "Médio", "Difícil"];
@@ -69,7 +70,7 @@ export function Onboarding({
   const [hoverId, setHoverId] = useState<string | undefined>();
   const [ascId, setAscId] = useState<string | undefined>(initial?.ascendancyId);
   const [name, setName] = useState(initial?.charName ?? "");
-  const [media, setMedia] = useState<{ title: string; url: string } | null>(null);
+  const [media, setMedia] = useState<{ kind: "trailer" | "tree"; cls: ClassInfo } | null>(null);
   const cls = CLASSES.find((c) => c.id === classId);
   const preview = CLASSES.find((c) => c.id === (step === 1 ? hoverId ?? classId : classId));
 
@@ -78,9 +79,8 @@ export function Onboarding({
     setClassId(c.id);
     setStep(2);
   };
-  const trailer = (c: ClassInfo) => setMedia({ title: `Trailer · ${c.namePt} (${c.name})`, url: classTrailerUrl(c) });
-  const tree = (c: ClassInfo) =>
-    setMedia({ title: `Árvore de passivas · escolha ${c.name} no canto de cima`, url: PASSIVE_TREE_URL });
+  const trailer = (c: ClassInfo) => setMedia({ kind: "trailer", cls: c });
+  const tree = (c: ClassInfo) => setMedia({ kind: "tree", cls: c });
 
   return (
     <div className="ob-wrap">
@@ -207,7 +207,8 @@ export function Onboarding({
           </div>
         )}
       </div>
-      {media && <MediaModal title={media.title} url={media.url} onClose={() => setMedia(null)} />}
+      {media?.kind === "trailer" && <TrailerModal cls={media.cls} onClose={() => setMedia(null)} />}
+      {media?.kind === "tree" && <TreeModal cls={media.cls} onClose={() => setMedia(null)} />}
     </div>
   );
 }

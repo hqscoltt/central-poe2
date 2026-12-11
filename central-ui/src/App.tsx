@@ -214,6 +214,7 @@ export function App() {
             openUrl,
             editProfile: () => setEditing(true),
             openPlan: () => open("t-build", "Plano da build", "t-build"),
+            openLeveling: () => open("t-leveling", "Leveling", "t-leveling"),
             setClass: (classId: string, ascendancyId?: string) => {
               setProfile({ ...profile, classId, ascendancyId });
               apiRef.current?.getPanel("guide")?.api.close();

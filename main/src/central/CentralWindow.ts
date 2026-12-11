@@ -1,3 +1,5 @@
+import { enableAdblock, hideAdBoxes } from "./adblock";
+import { enableImageCache } from "./imgcache";
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, screen, shell, Menu } from "electron";
@@ -9,6 +11,7 @@ import { Notifications } from "./Notifications";
 import { CentralTools } from "./tools";
 
 const SITE_PARTITION = "persist:central-sites";
+let adblockOn = false;
 
 function isWeb(url: string) {
   return /^https:\/\//i.test(url);
@@ -177,6 +180,11 @@ export class CentralWindow {
       return { action: "deny" };
     });
 
+    enableImageCache();
+    if (!adblockOn) {
+      adblockOn = true;
+      enableAdblock(SITE_PARTITION);
+    }
     // Sites run inside <webview>: no Node, no preload, https only, own session.
     win.webContents.on("will-attach-webview", (e, prefs, params) => {
       delete (prefs as { preload?: string }).preload;
@@ -187,6 +195,7 @@ export class CentralWindow {
       if (!isWeb(params.src)) e.preventDefault();
     });
     win.webContents.on("did-attach-webview", (_, wc) => {
+      hideAdBoxes(wc);
       // "open in new tab" links stay inside the same panel
       wc.setWindowOpenHandler(({ url }) => {
         if (isWeb(url)) wc.loadURL(url);
