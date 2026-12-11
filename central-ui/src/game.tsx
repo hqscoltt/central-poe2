@@ -326,7 +326,7 @@ function TreeCanvas({
     };
     const lw = Math.max(9, 1.4 / k);
     stroke(base, "rgba(92,78,58,.85)", lw);
-    stroke(lit.later, "rgba(200,160,90,.45)", lw * 1.3);
+    stroke(lit.later, "rgba(214,170,92,.85)", lw * 1.6);
     stroke(lit.done, "#e7c37a", lw * 1.8);
     stroke(lit.next, "#86dd6f", lw * 1.8);
 
@@ -342,8 +342,8 @@ function TreeCanvas({
       const st = done.has(n[0]) ? "alloc" : next.has(n[0]) ? "path" : "unalloc";
       if (!iconsOk) {
         ctx.beginPath();
-        ctx.arc(nx, ny, fh * 0.75, 0, Math.PI * 2);
-        ctx.fillStyle = st === "alloc" ? "#e7c37a" : st === "path" ? "#86dd6f" : later.has(n[0]) ? "#a07f4a" : kind === "k" || kind === "n" ? "#6e5a3e" : "#3e3428";
+        ctx.arc(nx, ny, (st !== "unalloc" || later.has(n[0]) ? 1.25 : 0.75) * fh, 0, Math.PI * 2);
+        ctx.fillStyle = st === "alloc" ? "#e7c37a" : st === "path" ? "#86dd6f" : later.has(n[0]) ? "#d6aa5c" : kind === "k" || kind === "n" ? "#6e5a3e" : "#3e3428";
         ctx.fill();
         continue;
       }
@@ -352,7 +352,7 @@ function TreeCanvas({
       if (st === "unalloc") {
         ctx.beginPath();
         ctx.arc(nx, ny, ih * 0.95, 0, Math.PI * 2);
-        ctx.fillStyle = later.has(n[0]) ? "rgba(0,0,0,.3)" : "rgba(0,0,0,.6)";
+        ctx.fillStyle = later.has(n[0]) ? "rgba(0,0,0,.12)" : "rgba(0,0,0,.6)";
         ctx.fill();
       }
       const fr = framesOk ? art.frames[frameName(n, st)] : undefined;
@@ -360,8 +360,8 @@ function TreeCanvas({
       if (st === "path" || later.has(n[0])) {
         ctx.beginPath();
         ctx.arc(nx, ny, fh * 1.05, 0, Math.PI * 2);
-        ctx.strokeStyle = st === "path" ? "rgba(134,221,111,.95)" : "rgba(231,195,122,.55)";
-        ctx.lineWidth = Math.max(st === "path" ? 10 : 5, (st === "path" ? 2.5 : 1.2) / k);
+        ctx.strokeStyle = st === "path" ? "rgba(134,221,111,.95)" : "rgba(240,205,130,.9)";
+        ctx.lineWidth = Math.max(st === "path" ? 10 : 7, (st === "path" ? 2.5 : 1.8) / k);
         ctx.stroke();
       }
     }
@@ -389,7 +389,7 @@ function TreeCanvas({
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       const w = el.clientWidth;
       const h = el.clientHeight;
-      const k = kk ?? Math.min(0.3, Math.max(0.05, Math.min(w / (x1 - x0 + 1800), h / (y1 - y0 + 1800))));
+      const k = kk ?? Math.min(0.3, Math.max(0.04, Math.min(w / (x1 - x0 + 1200), h / (y1 - y0 + 1200))));
       view.current = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: h / 2 - ((y0 + y1) / 2) * k };
       schedule();
     },
@@ -400,8 +400,9 @@ function TreeCanvas({
   const initial = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     initial.current = () => {
-      const ids = path.length ? path.slice(Math.max(0, have - 3), have + 6) : start ? [start] : [];
-      if (ids.length) focus(start && path.length && have < 6 ? [start, ...ids] : ids, path.length ? undefined : 0.12);
+      // the whole build path, so the player sees everything still to take
+      const ids = path.length ? path : start ? [start] : [];
+      if (ids.length) focus(start && path.length ? [start, ...ids] : ids, path.length ? undefined : 0.12);
       else focus(tree.nodes.map((n) => n[0]), 0.03);
     };
     if (canvas.current?.clientWidth) {
@@ -521,6 +522,7 @@ function TreeCanvas({
       <div className="tree-tools">
         <button className="icon-btn" title="Aproximar" onClick={() => zoom(1.4)}><Plus size={16} /></button>
         <button className="icon-btn" title="Afastar" onClick={() => zoom(1 / 1.4)}><Minus size={16} /></button>
+        <button className="icon-btn" title="Mostrar o caminho todo" onClick={() => focus(start ? [start, ...path] : path)}><Network size={16} /></button>
         <button className="icon-btn" title="Ir para os próximos pontos" onClick={() => focus(path.slice(Math.max(0, have - 3), have + 6), 0.22)}><Crosshair size={16} /></button>
       </div>
     </div>
@@ -561,7 +563,7 @@ export function TreeModal({
           <div className="tree-legend">
             <span><i className="dot done" /> já deveria ter</span>
             <span><i className="dot next" /> próximos pontos</span>
-            <span><i className="dot later" /> depois</span>
+            <span><i className="dot later" /> depois (o resto da build)</span>
           </div>
         </div>
         <aside className="tree-side">
@@ -1089,5 +1091,79 @@ function AccountModal({ st, setSt, charName, stage, onClose }: {
         {err && <p className="err"><XCircle size={14} /> {err}</p>}
       </div>
     </Modal>
+  );
+}
+/* ================================================================ what to look for on items */
+
+const STAT_RULES: { re: RegExp; pt: string; en: string; kind: "def" | "dmg" | "util" }[] = [
+  { re: /maximum Life/i, pt: "Vida", en: "Life", kind: "def" },
+  { re: /Energy Shield/i, pt: "Escudo de energia", en: "Energy Shield", kind: "def" },
+  { re: /Evasion/i, pt: "Evasão", en: "Evasion", kind: "def" },
+  { re: /Armour/i, pt: "Armadura", en: "Armour", kind: "def" },
+  { re: /Resistance/i, pt: "Resistências", en: "Resistances", kind: "def" },
+  { re: /Movement Speed/i, pt: "Velocidade de movimento", en: "Movement Speed", kind: "util" },
+  { re: /Level of all .*Skills/i, pt: "+ nível das skills", en: "+ skill levels", kind: "dmg" },
+  { re: /Physical Damage/i, pt: "Dano físico", en: "Physical Damage", kind: "dmg" },
+  { re: /(Fire|Cold|Lightning) Damage/i, pt: "Dano elemental", en: "Elemental Damage", kind: "dmg" },
+  { re: /Chaos Damage/i, pt: "Dano de caos", en: "Chaos Damage", kind: "dmg" },
+  { re: /Attack Speed/i, pt: "Velocidade de ataque", en: "Attack Speed", kind: "dmg" },
+  { re: /Cast Speed/i, pt: "Velocidade de conjuração", en: "Cast Speed", kind: "dmg" },
+  { re: /Critical/i, pt: "Crítico", en: "Critical", kind: "dmg" },
+  { re: /Accuracy/i, pt: "Precisão", en: "Accuracy", kind: "dmg" },
+  { re: /Spirit/i, pt: "Espírito", en: "Spirit", kind: "util" },
+  { re: /maximum Mana|Mana Regeneration/i, pt: "Mana", en: "Mana", kind: "util" },
+  { re: /Dexterity/i, pt: "Destreza", en: "Dexterity", kind: "util" },
+  { re: /Strength/i, pt: "Força", en: "Strength", kind: "util" },
+  { re: /Intelligence/i, pt: "Inteligência", en: "Intelligence", kind: "util" },
+  { re: /Rarity of Items/i, pt: "Raridade de itens", en: "Item Rarity", kind: "util" },
+];
+
+/** Stats the build asks for on its items, most wanted first. */
+function wantedStats(items: BuildItem[]) {
+  const count = new Map<(typeof STAT_RULES)[number], number>();
+  for (const it of items) {
+    for (const r of STAT_RULES) if (it.mods.some((m) => r.re.test(m))) count.set(r, (count.get(r) ?? 0) + 1);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([r, n]) => ({ ...r, n }));
+}
+
+export function GearFocus({ stage, cls }: { stage: BuildStage; cls?: ClassInfo }) {
+  const [lang] = useLang();
+  const en = lang === "en";
+  const stats = wantedStats(stage.items);
+  const defs = stats.filter((s) => s.kind === "def" && s.pt !== "Vida" && s.pt !== "Resistências");
+  const weapon = stage.items.find((i) => i.slot === "Weapon 1");
+  const off = stage.items.find((i) => i.slot === "Weapon 2");
+  const name = (s: (typeof stats)[number]) => (en ? s.en : s.pt);
+  return (
+    <div className="gear-focus">
+      <h4><Crosshair size={14} /> {en ? "What to look for on items" : "O que procurar nos itens"}</h4>
+      {stats.length ? (
+        <div className="focus-row">
+          {stats.slice(0, 8).map((s, i) => (
+            <span key={s.pt} className={"focus k-" + s.kind + (i < 3 ? " top" : "")} title={en ? `on ${s.n} items of the build` : `em ${s.n} itens da build`}>{name(s)}</span>
+          ))}
+        </div>
+      ) : (
+        <p className="hint small">{en ? "The guide does not list stats for this step." : "O guia não lista atributos para esta etapa."}</p>
+      )}
+      <ul className="focus-list">
+        <li>
+          <b>{en ? "Defence:" : "Defesa:"}</b>{" "}
+          {defs.length ? defs.map((d) => name(d)).join(" + ") : cls?.defense ?? "—"}
+          {en ? " — pick armour pieces (helmet, body, gloves, boots) of this type." : " — escolha peças de armadura (elmo, peitoral, luvas, botas) desse tipo."}
+        </li>
+        {weapon && (
+          <li><b>{en ? "Weapon:" : "Arma:"}</b> {weapon.base}{off ? ` + ${off.base}` : ""}{en ? " — upgrade it often; the weapon is most of your damage." : " — troque sempre que achar uma melhor; a arma é quase todo o seu dano."}</li>
+        )}
+        <li><b>{en ? "Always good:" : "Sempre bom:"}</b> {en ? "Life, Resistances (up to 75% in later acts) and Movement Speed on boots." : "Vida, Resistências (até 75% nos atos finais) e Velocidade de movimento nas botas."}</li>
+        <li>
+          <b>{en ? "Where to get:" : "Onde conseguir:"}</b>{" "}
+          {en
+            ? "monsters drop every item type, better bases in higher-level areas. Every time you are in town, check the equipment vendor (Act 1: Renly, the blacksmith in Clearfell Encampment) for magic items with the stats above. Uniques: drop anywhere from their level, or buy them on the trade site."
+            : "os monstros derrubam todo tipo de item, e as bases melhoram nas áreas de nível maior. Toda vez que voltar à cidade, olhe o vendedor de equipamentos (Ato 1: Renly, o ferreiro de Clearfell Encampment) e procure itens mágicos com os atributos acima. Únicos: caem em qualquer lugar a partir do nível deles, ou compre no mercado."}
+        </li>
+      </ul>
+    </div>
   );
 }

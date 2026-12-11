@@ -12,7 +12,9 @@ import {
   Gem,
   Import,
   MapPinned,
+  Minus,
   Network,
+  Plus,
   RefreshCw,
   Sparkles,
   ShieldCheck,
@@ -21,7 +23,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { CLASSES, type ClassInfo, type Def, type Stat } from "./data";
-import { AccountButton, CharPicker, GearDoll, GemList, LangToggle, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame } from "./game";
+import { AccountButton, CharPicker, GearDoll, GearFocus, GemList, LangToggle, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame } from "./game";
 import {
   bridge,
   useStored,
@@ -100,7 +102,7 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
           </div>
           <div className="lv-track">
             <div className="lv-range">
-              <button className="lv-step" title="Um nível a menos" onClick={() => setManual(Math.max(1, level - 1))}>−</button>
+              <button className="lv-step" title="Um nível a menos" onClick={() => setManual(Math.max(1, level - 1))}><Minus size={12} strokeWidth={2.5} /></button>
               <div className="lv-rail">
                 <input type="range" min={1} max={100} value={level} style={{ ["--p" as string]: `${level - 1}%` } as React.CSSProperties}
                   onChange={(e) => setManual(+e.target.value)} aria-label="Nível" />
@@ -109,7 +111,7 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
                     title={`${s.title}: nível ${s.minLevel}`} onClick={() => setManual(s.minLevel ?? 1)} />
                 ))}
               </div>
-              <button className="lv-step" title="Um nível a mais" onClick={() => setManual(Math.min(100, level + 1))}>+</button>
+              <button className="lv-step" title="Um nível a mais" onClick={() => setManual(Math.min(100, level + 1))}><Plus size={12} strokeWidth={2.5} /></button>
             </div>
             <small className="lv-mode">
               {manual !== null ? (
@@ -140,6 +142,7 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
           <section className="card framed lv-gear">
             <h3><ShieldCheck size={15} /> Equipamento · nível {level}</h3>
             <GearDoll stage={st} prev={prev} areaLevel={ch.isLive ? g.areaLevel : undefined} openUrl={openUrl} />
+            <GearFocus stage={st} cls={cls} />
           </section>
           <section className="card framed lv-skills">
             <h3><Gem size={15} /> Skills e gemas · {st.title}</h3>

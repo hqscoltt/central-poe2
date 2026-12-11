@@ -479,7 +479,7 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
   mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .6) 45%, transparent 100%);
   -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .6) 45%, transparent 100%);
 }
-.home.has-art .card { background-color: rgba(17, 13, 10, .86); backdrop-filter: blur(2px); }
+.home.has-art .card { background-color: rgba(17, 13, 10, .93); }
 .portrait {
   position: relative; z-index: 1; flex: none; width: 92px; height: 92px; border-radius: 50%;
   background-size: 260%; background-position: 50% 12%; border: 2px solid var(--gold);
@@ -745,3 +745,37 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .account-body h4 { margin: 4px 0 8px; }
 .supports .gem.sup { border-color: #3f6aa8; }
 .btn.linked { border-color: #3f5a33; color: #b9e0a5; }
+/* ---------- smooth side menu (60 fps) ----------
+   The menu is always laid out at full width on its own GPU layer; opening and
+   closing only moves a clip, so nothing is laid out or painted again while it
+   animates (before, the width changed every frame and the page behind it,
+   with its pictures and site windows, was painted again each time). */
+.sidebar, .sidebar.collapsed, .sidebar.expanded {
+  width: var(--full); overflow: visible; border-right: 0; box-shadow: 14px 0 40px rgba(0, 0, 0, .75);
+  will-change: clip-path; contain: layout paint style;
+  transition: clip-path .18s cubic-bezier(.2, .7, .3, 1);
+}
+.sidebar { overflow: hidden; contain: layout style; }
+.sidebar.collapsed { clip-path: inset(0 calc(var(--full) - var(--rail)) 0 0); }
+.sidebar.expanded { clip-path: inset(0 -60px 0 0); }
+.shell.pinned .sidebar.expanded { box-shadow: none; }
+.sidebar::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--edge); z-index: 3; pointer-events: none;
+  transform: translateX(calc(var(--rail) - 1px)); transition: transform .18s cubic-bezier(.2, .7, .3, 1); will-change: transform;
+}
+.sidebar.expanded::before { transform: translateX(calc(var(--full) - 1px)); }
+.sidebar :is(.nav .txt, .crest-text) { will-change: opacity; }
+.side-slot { transition: none; }.lv-step { display: grid; place-items: center; flex: none; }
+.lv-step svg { display: block; }
+.dot.later { background: rgba(214, 170, 92, .85); }
+
+/* what to look for on items */
+.gear-focus { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--edge2); font-size: 12.5px; }
+.gear-focus h4 { margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
+.focus-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.focus { padding: 2px 8px; border-radius: 10px; border: 1px solid var(--edge2); color: var(--muted); font-size: 12px; }
+.focus.top { color: var(--gold2); border-color: var(--gold); }
+.focus.k-def.top { color: #b9e0a5; border-color: #3f5a33; }
+.focus.k-dmg.top { color: #f2b08a; border-color: #7a3a2a; }
+.focus-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 5px; color: var(--text); }
+.focus-list b { color: var(--gold2); }
