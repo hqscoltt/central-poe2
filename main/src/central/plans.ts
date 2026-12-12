@@ -476,7 +476,15 @@ export function parseTextRotations(html: string, skillNames: string[]): RawRotat
       ...[...h.matchAll(/class="poe2-[a-z-]+"[^>]*>([^<]{2,60})</g)].map((m) => m[1]),
       ...[...h.matchAll(/<span data-poe2-id="[^"]+">([^<]{2,60})</g)].map((m) => m[1]),
     ].map((n) => n.replace(/&#x27;/g, "'").replace(/&amp;/g, "&").trim());
-    const all = [...new Set([...marked, ...names.filter((n) => t.includes(n))])];
+    // "Explosive Grenade's", "Ice Strikes", "Fireballs": the skill itself
+    const known = new Set(names);
+    const base = (n: string) => {
+      const s = n.replace(/['’]s$/, "");
+      if (known.has(s)) return s;
+      if (/s$/.test(s) && known.has(s.slice(0, -1))) return s.slice(0, -1);
+      return s;
+    };
+    const all = [...new Set([...marked, ...names.filter((n) => t.includes(n))].map(base))];
     return all.map((n) => [t.indexOf(n), n] as const).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0] || b[1].length - a[1].length)[0]?.[1] ?? marked[0] ?? "";
   };
   const out: RawRotation[] = [];
@@ -606,7 +614,7 @@ function readableBase(id: string) {
 /** "Player Default Spear Off Hand" is the attack every spear has. */
 function friendlyGem(name: string) {
   const m = name.match(/^Player Default (\w+)/);
-  return m ? `${m[1]} Attack` : name.replace(/^[12]H(?=[A-Z])/, "");
+  return (m ? `${m[1]} Attack` : name).replace(/^[12]H(?=[A-Z])/, "");
 }
 
 function guessGemName(id: string, pageNames: string[]): string {
@@ -874,6 +882,15 @@ async function buildPlan(classId: string, only?: string[]): Promise<ClassPlan> {
     seenTitle.set(s.title, n);
     if (n > 1) s.title = `${s.title} (${n})`;
   }
+  // "Ice Strikes", "Fireballs", "Explosive Grenade's": the gem the build has
+  const gemNames = new Set(stages.flatMap((s) => s.groups.flatMap((g) => g.gems.map((x) => x.name))));
+  for (const r of raw.rotations)
+    for (const s of r.steps) {
+      if (gemNames.has(s.name)) continue;
+      const one = s.name.replace(/['’]s$/, "");
+      if (gemNames.has(one)) s.name = one;
+      else if (/s$/.test(one) && gemNames.has(one.slice(0, -1))) s.name = one.slice(0, -1);
+    }
   // the same rotation shown in several tabs of the guide: keep it once
   const seenRot = new Set<string>();
   raw.rotations = raw.rotations.filter((r) => {
