@@ -484,6 +484,69 @@ const gemKey = (id: string) => id.replace("/Items/Gem/", "/Items/Gems/");
  * Name of a gem the wiki does not know yet (new in this patch): the guide page names it
  * ("Fury of the Mountain"), and the id spells it ("SkillGemBearFuryOfTheMountain").
  */
+/** A base as RePoE exports it from the game files. */
+interface RepoeBase {
+  name?: string;
+  drop_level?: number;
+  requirements?: { level?: number };
+  properties?: Record<string, number | { min?: number; max?: number }>;
+}
+let repoeCache: Record<string, RepoeBase> | undefined;
+
+/**
+ * Bases from the game files (RePoE), for items the wiki has not added yet.
+ * Kept on disk for a week; without it the plan still works.
+ */
+async function repoeBases(): Promise<Record<string, RepoeBase>> {
+  if (repoeCache) return repoeCache;
+  const file = path.join(app.getPath("userData"), "repoe-bases.json");
+  try {
+    const st = fs.statSync(file);
+    if (Date.now() - st.mtimeMs < 7 * 24 * 3600_000) return (repoeCache = JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch {
+    /* not saved yet */
+  }
+  try {
+    const all = await getJson<Record<string, RepoeBase & Record<string, unknown>>>("https://repoe-fork.github.io/poe2/base_items.min.json");
+    const slim: Record<string, RepoeBase> = {};
+    for (const [id, b] of Object.entries(all)) slim[id] = { name: b.name, drop_level: b.drop_level, requirements: { level: b.requirements?.level }, properties: b.properties };
+    fs.writeFileSync(file, JSON.stringify(slim));
+    return (repoeCache = slim);
+  } catch {
+    try {
+      return (repoeCache = JSON.parse(fs.readFileSync(file, "utf8")));
+    } catch {
+      return {};
+    }
+  }
+}
+
+/** Defence and weapon numbers of a RePoE base. */
+function repoeStats(b?: RepoeBase): Pick<BaseStats, "defence" | "weapon"> {
+  const pr = b?.properties ?? {};
+  const val = (k: string) => {
+    const v = pr[k];
+    return typeof v === "number" ? v : v?.max ?? v?.min ?? 0;
+  };
+  const ar = val("armour"), ev = val("evasion"), es = val("energy_shield");
+  const max = val("physical_damage_max");
+  return {
+    defence: ar || ev || es ? { ar, ev, es } : null,
+    weapon: max ? { min: val("physical_damage_min"), max, speed: val("attack_time") ? Math.round(100000 / val("attack_time")) / 100 : 0, crit: val("critical_strike_chance") / 100 } : null,
+  };
+}
+
+/** The picture of an item from poe2db, by its name. */
+async function poe2dbPicture(name: string): Promise<string | undefined> {
+  try {
+    const r = await fetch(`https://poe2db.tw/us/${encodeURIComponent(name.replace(/ /g, "_"))}`, { headers: UA });
+    if (!r.ok) return undefined;
+    return (await r.text()).match(/og:image" content="(https:\/\/cdn\.poe2db\.tw\/image\/[^"]+)"/)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * A base the wiki does not know yet ("FourHelmetStr11", new in this patch):
  * "Helmet (Armour)" instead of the code, from its kind and attribute.
@@ -559,6 +622,15 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
   ]);
   const byMeta = new Map(rows.map((r) => [r["metadata id"] ?? "", r]));
   const armour = await baseStats([...usedItems].map((id) => data.items[String(id)]?.base).filter(Boolean) as string[]);
+  // bases the wiki has not added yet: name, level and numbers from the game files, picture from poe2db
+  const unknownBases = [...new Set([...usedItems].map((id) => data.items[String(id)]?.base).filter((b): b is string => !!b && !byMeta.has(b)))];
+  const repoe = unknownBases.length ? await repoeBases() : {};
+  const pictures = new Map<string, string>();
+  await Promise.all(unknownBases.map(async (b) => {
+    const n = repoe[b]?.name;
+    const pic = n ? await poe2dbPicture(n) : undefined;
+    if (pic) pictures.set(b, pic);
+  }));
   const modText = new Map(modRows.map((r) => [r.id ?? "", cleanWiki(r["stat text"] ?? "")]));
 
   // unique items: the planner keeps only the base, the wiki lists the uniques on it
@@ -575,7 +647,8 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
     const it = data.items[String(id)];
     if (!it) return undefined;
     const base = byMeta.get(it.base);
-    const baseName = base?.name ?? readableBase(it.base);
+    const rb = base ? undefined : repoe[it.base];
+    const baseName = base?.name ?? rb?.name ?? readableBase(it.base);
     const rarity = (it.rarity ?? "normal").toUpperCase();
     const uq = rarity === "UNIQUE" ? uniqueFor(it.base) : undefined;
     const mods: string[] = [];
@@ -595,21 +668,21 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
       }
       noteRef = note;
     }
-    const req = +(uq?.["required level"] ?? base?.["required level"] ?? 0) || undefined;
+    const req = +(uq?.["required level"] ?? base?.["required level"] ?? rb?.requirements?.level ?? 0) || undefined;
     return {
       slot,
       rarity,
-      name: uq?.name ?? baseName,
+      name: uq?.name ? cleanWiki(uq.name) : baseName,
       base: baseName,
       levelReq: req,
       mods: mods.slice(0, 8),
-      icon: iconUrl(uq?.["inventory icon"] ?? base?.["inventory icon"]),
-      dropLevel: +(uq?.["drop level"] ?? base?.["drop level"] ?? 0) || req,
+      icon: iconUrl(uq?.["inventory icon"] ?? base?.["inventory icon"]) ?? pictures.get(it.base),
+      dropLevel: +(uq?.["drop level"] ?? base?.["drop level"] ?? rb?.drop_level ?? 0) || req,
       dropText: uq?.["drop text"] ? cleanWiki(uq["drop text"]!) : undefined,
       note: noteRef,
       runes: ((it.sockets ?? []).filter(Boolean) as string[]).map((s) => byMeta.get(s)?.name ?? s.split("/").pop() ?? s),
-      defence: armour.get(it.base)?.defence ?? null,
-      weapon: armour.get(it.base)?.weapon ?? null,
+      defence: armour.get(it.base)?.defence ?? repoeStats(rb).defence,
+      weapon: armour.get(it.base)?.weapon ?? repoeStats(rb).weapon,
       implicit: armour.get(it.base)?.implicit ?? [],
     };
   };
