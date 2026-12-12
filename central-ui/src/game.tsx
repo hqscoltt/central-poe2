@@ -69,7 +69,7 @@ export function useBuild(classId: string) {
     [classId, setBuild],
   );
   // auto builds saved before the rotations existed are fetched again
-  const stale = !!build?.auto && (build.rotations === undefined || !!build.stages?.[0]?.items?.length && build.stages[0].items[0].defence === undefined || !!build.rotEnglish || (!!build.rotations[0] && build.rotations[0].title === build.rotations[0].titleEn));
+  const stale = !!build?.auto && (build.rotations === undefined || !!build.stages?.[0]?.items?.length && build.stages[0].items[0].implicit === undefined || !!build.rotEnglish || !!build.partial || (!!build.rotations[0] && build.rotations[0].title === build.rotations[0].titleEn));
   const needs = !build || (build.auto && build.classId !== classId);
   useEffect(() => {
     if (!stale || needs) return;
@@ -678,6 +678,18 @@ function defenceText(it: BuildItem, lang: Lang) {
   return parts.join(" · ");
 }
 
+/** "Dano físico 3–10 · 1.55 ataques/s · Crítico 15%": what the weapon base gives. */
+function weaponText(it: BuildItem, lang: Lang) {
+  const w = it.weapon;
+  if (!w) return "";
+  const en = lang === "en";
+  return [
+    `${en ? "Physical Damage" : "Dano físico"} ${w.min}–${w.max}`,
+    w.speed ? `${w.speed} ${en ? "attacks/s" : "ataques/s"}` : "",
+    w.crit ? `${en ? "Critical" : "Crítico"} ${w.crit}%` : "",
+  ].filter(Boolean).join(" · ");
+}
+
 /** Which defence the build's armour pieces are, from their bases (not from one mod). */
 function buildDefence(items: BuildItem[], lang: Lang) {
   const en = lang === "en";
@@ -712,6 +724,8 @@ function ItemCard({ it, lang }: { it: BuildItem; lang: Lang }) {
         <span className="dim">{slotName(it.slot, lang)} · {rarityName(it.rarity, lang)}</span>
         {it.levelReq ? <span className="dim">{en ? "Requires Level" : "Requer nível"} <b>{it.levelReq}</b></span> : null}
         {defenceText(it, lang) && <span className="def-line">{defenceText(it, lang)}</span>}
+        {weaponText(it, lang) && <span className="def-line">{weaponText(it, lang)}</span>}
+        {!!it.implicit?.length && <><hr />{it.implicit.map((m, j) => <span key={"i" + j} className="mod implicit">{m}</span>)}</>}
         {!!it.runes?.length && <><hr /><span className="rune">{en ? "Runes" : "Runas"}: {it.runes.join(", ")}</span></>}
         {it.mods.length > 0 && <><hr />{it.mods.map((m, j) => <span key={j} className="mod">{m}</span>)}</>}
         {note && <><hr /><span className="note">{note}</span></>}
@@ -1080,7 +1094,13 @@ export function RotationView({ build, stage, level }: { build: ImportedBuild; st
   if (!rots.length)
     return <p className="hint">{en ? "This guide has no skill rotation." : "Este guia não traz rotação de skills. Use a ordem: entrar em combate com a skill de movimento, aplicar os efeitos (armadilhas, marcas) e depois a skill de dano principal."}</p>;
 
-  const phaseName = (p: number) => (p <= 1 ? (en ? "Early campaign" : "Começo da campanha") : en ? `Late campaign (lv ${p}+)` : `Fim da campanha (nv ${p}+)`);
+  // two phases: early / late; more (one per act): "from level X"
+  const phaseName = (p: number) =>
+    p <= 1
+      ? en ? "Early campaign" : "Começo da campanha"
+      : phases.length > 2
+        ? en ? `From level ${p}` : `A partir do nv ${p}`
+        : en ? `Late campaign (lv ${p}+)` : `Fim da campanha (nv ${p}+)`;
 
   return (
     <div className="rot">
@@ -1118,7 +1138,7 @@ export function RotationView({ build, stage, level }: { build: ImportedBuild; st
                   <div className="rot-alts">
                     {g.map((s, si) => {
                       const gi2 = info(s.name);
-                      const missing = have.size > 0 && !have.has(s.name);
+                      const missing = have.size > 0 && s.name !== "—" && !have.has(s.name);
                       return (
                         <div key={si} className={"rot-step" + (missing ? " missing" : "") + (s.phase.toLowerCase() === "opener" ? " opener" : "")}
                           title={(en ? s.tipsEn : s.tips).join("\n") || undefined}>

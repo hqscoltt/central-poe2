@@ -828,3 +828,5 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 
 .poe-item .def-line { color: #c8b98f; font-size: 12.5px; }
 
+.poe-item .mod.implicit { color: #9fb7d8; }
+

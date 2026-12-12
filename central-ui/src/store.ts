@@ -192,6 +192,7 @@ export interface ImportedBuild {
   rotations?: Rotation[];
   /** true when the translation failed and the rotation text is still in English */
   rotEnglish?: boolean;
+  partial?: boolean;
   rotIntros?: { fromLevel: number; title: string; titleEn: string; text: string[]; textEn: string[] }[];
 }
 export interface RotStep { n: number; name: string; phase: string; branch?: string; branchEn?: string; note: string; noteEn: string; tips: string[]; tipsEn: string[] }
@@ -202,6 +203,9 @@ export interface BuildItem {
   icon?: string; dropLevel?: number; dropText?: string; note?: string; noteEn?: string; runes?: string[];
   /** defence the armour base gives */
   defence?: { ar: number; ev: number; es: number } | null;
+  weapon?: { min: number; max: number; speed: number; crit: number } | null;
+  /** the base's own line (rings, amulets, belts...) */
+  implicit?: string[];
 }
 export interface BuildStage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[]; passives?: number[] }
 

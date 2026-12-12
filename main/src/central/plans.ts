@@ -36,6 +36,10 @@ export interface PlanItem {
   icon?: string; dropLevel?: number; dropText?: string; note?: string; noteEn?: string; runes?: string[];
   /** defence the base gives (armour pieces only) */
   defence?: { ar: number; ev: number; es: number } | null;
+  /** damage the weapon base gives */
+  weapon?: { min: number; max: number; speed: number; crit: number } | null;
+  /** the base's own line (rings, amulets, belts...) */
+  implicit?: string[];
 }
 export interface PlanStage { title: string; minLevel?: number; guessed?: boolean; groups: { label: string; gems: PlanGem[] }[]; items: PlanItem[]; passives?: number[] }
 export interface RotStep { n: number; name: string; phase: string; branch?: string; branchEn?: string; note: string; noteEn: string; tips: string[]; tipsEn: string[] }
@@ -44,6 +48,8 @@ export interface RotIntro { fromLevel: number; title: string; titleEn: string; t
 export interface ClassPlan {
   className?: string; ascendancy?: string; level?: string;
   rotations?: Rotation[]; rotIntros?: RotIntro[]; rotEnglish?: boolean;
+  /** the wiki was busy while building: some names or numbers are missing, built again later */
+  partial?: boolean;
   groups: { label: string; gems: PlanGem[] }[];
   stages: PlanStage[];
   source: { title: string; url: string };
@@ -52,10 +58,41 @@ export interface ClassPlan {
 
 /* ------------------------------------------------------------------ helpers */
 
+/** Wiki answers that failed since the counter was reset (a plan built with them is incomplete). */
+export const wikiFailures = { n: 0 };
+let wikiChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * JSON from a site. The wiki is asked one request at a time, and when it says
+ * "too many requests" (or is down for a moment) it is asked again a bit later.
+ */
 export const getJson = async <T>(url: string): Promise<T> => {
-  const r = await fetch(url, { headers: UA });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return (await r.json()) as T;
+  const wiki = url.includes("poe2wiki.net");
+  const once = async (): Promise<T> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await fetch(url, { headers: UA });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = (await r.json()) as T & { error?: { code?: string; info?: string } };
+        if (wiki && j?.error && /ratelimit|maxlag|readonly/i.test(j.error.code ?? "")) throw new Error(`HTTP 429 ${j.error.code}`);
+        return j;
+      } catch (e) {
+        const again = wiki && attempt < 4 && /429|50\d|fetch failed|ECONN|ETIMEDOUT/i.test(String((e as Error)?.message ?? e));
+        if (!again) {
+          if (wiki) wikiFailures.n++;
+          throw e;
+        }
+        await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
+      }
+    }
+  };
+  if (!wiki) return once();
+  const run = wikiChain.then(once, once);
+  wikiChain = run.then(
+    () => new Promise((r) => setTimeout(r, 150)),
+    () => new Promise((r) => setTimeout(r, 150)),
+  );
+  return run;
 };
 
 export const cleanWiki = (s: string) =>
@@ -92,24 +129,45 @@ async function cargo(table: string, fields: string, key: string, values: string[
   return out;
 }
 
-/** Armour, evasion and energy shield of armour bases (what the base gives before mods). */
-async function armourStats(metaIds: string[]): Promise<Map<string, { ar: number; ev: number; es: number }>> {
-  const out = new Map<string, { ar: number; ev: number; es: number }>();
+export interface BaseStats {
+  defence: { ar: number; ev: number; es: number } | null;
+  weapon: { min: number; max: number; speed: number; crit: number } | null;
+  /** what every item of this base has (the line above the mods in game) */
+  implicit: string[];
+}
+
+/** What the base itself gives: defence on armour, damage on weapons, the implicit on rings, amulets and belts. */
+async function baseStats(metaIds: string[]): Promise<Map<string, BaseStats>> {
+  const out = new Map<string, BaseStats>();
   const uniq = [...new Set(metaIds)].filter(Boolean);
-  const num = (s?: string | null) => +(String(s ?? "0").match(/\d+/)?.[0] ?? 0);
+  const num = (s?: string | null) => +(String(s ?? "0").match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
+  const fields = [
+    "items.metadata_id=id", "items.implicit_stat_text=imp",
+    "armours.armour_range_text=ar", "armours.evasion_range_text=ev", "armours.energy_shield_range_text=es",
+    "weapons.physical_damage_min=a", "weapons.physical_damage_max=b", "weapons.attack_speed=s", "weapons.critical_strike_chance=c",
+  ].join(",");
   for (let i = 0; i < uniq.length; i += 40) {
     const list = uniq.slice(i, i + 40).map((v) => `"${v.replace(/"/g, '\\"')}"`).join(",");
-    const url = `https://www.poe2wiki.net/w/api.php?action=cargoquery&format=json&limit=500&tables=items,armours&join_on=${encodeURIComponent("items._pageID=armours._pageID")}&fields=${encodeURIComponent("items.metadata_id=id,armours.armour_range_text=ar,armours.evasion_range_text=ev,armours.energy_shield_range_text=es")}&where=${encodeURIComponent(`items.metadata_id IN (${list})`)}`;
+    const url = `https://www.poe2wiki.net/w/api.php?action=cargoquery&format=json&limit=500&tables=items,armours,weapons&join_on=${encodeURIComponent("items._pageID=armours._pageID,items._pageID=weapons._pageID")}&fields=${encodeURIComponent(fields)}&where=${encodeURIComponent(`items.metadata_id IN (${list})`)}`;
     try {
       const j = await getJson<{ cargoquery?: { title: Row }[] }>(url);
-      for (const { title: r } of j.cargoquery ?? []) if (r.id) out.set(r.id, { ar: num(r.ar), ev: num(r.ev), es: num(r.es) });
+      for (const { title: r } of j.cargoquery ?? []) {
+        if (!r.id || out.has(r.id)) continue;
+        const hasDef = r.ar != null || r.ev != null || r.es != null;
+        const hasWeapon = num(r.b) > 0;
+        const imp = r.imp ? cleanWiki(r.imp.replace(/&lt;/g, "<").replace(/&gt;/g, ">")).split("\n").map((x) => x.trim()).filter(Boolean) : [];
+        out.set(r.id, {
+          defence: hasDef ? { ar: num(r.ar), ev: num(r.ev), es: num(r.es) } : null,
+          weapon: hasWeapon ? { min: num(r.a), max: num(r.b), speed: num(r.s), crit: num(r.c) } : null,
+          implicit: imp,
+        });
+      }
     } catch {
       /* the plan still works without it */
     }
   }
   return out;
 }
-
 /** Text of Maxroll's rich-text notes. */
 function noteText(node: unknown): string {
   if (!node || typeof node !== "object") return "";
@@ -287,7 +345,7 @@ const htmlText = (s: string) =>
     .replace(/\( /g, "(")
     .trim();
 
-interface RawRotation { title: string; fromLevel: number; steps: { n: number; name: string; phase: string; branch?: string; note: string; tips: string[] }[] }
+interface RawRotation { title: string; fromLevel: number; text?: boolean; steps: { n: number; name: string; id?: string; phase: string; branch?: string; note: string; tips: string[] }[] }
 
 /**
  * The guide's "skill rotation" widgets: each one is a numbered list of skills to
@@ -322,6 +380,8 @@ function parseRotations(html: string): { rotations: RawRotation[]; intros: { fro
     const block = html.slice(at, end);
     const title = htmlText(block.match(/_Header__name_[^"]*">([\s\S]*?)<\/span><\/div>/)?.[1] ?? "");
     const cards = block.split(/<div class="_Details_[a-z0-9]+_\d+"(?: data-active="true")?>/).slice(1);
+    // the skill of each step, in order (some guides only show "…" as the step name)
+    const ids = [...block.matchAll(/data-rotation-step="[^"]*"[\s\S]*?data-poe2-id="([^"]+)"/g)].map((x) => x[1]);
     const steps: RawRotation["steps"] = [];
     for (const c of cards) {
       const t = htmlText(c.match(/_Details__title_[^"]*">([\s\S]*?)<\/div>/)?.[1] ?? "");
@@ -331,11 +391,68 @@ function parseRotations(html: string): { rotations: RawRotation[]; intros: { fro
       const after = c.slice(c.search(/_Details__description_/));
       const tips = [...after.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((x) => htmlText(x[1])).filter(Boolean);
       const branch = meta.find((x) => /^Branch:/i.test(x))?.replace(/^Branch:\s*/i, "");
-      steps.push({ n: +m[1], name: m[2], phase: meta[0] ?? "", branch, note: meta.filter((x, i) => i > 0 && !/^Branch:/i.test(x)).join(" · "), tips });
+      const id = ids[steps.length];
+      steps.push({ n: +m[1], name: /^[….\s]*$/.test(m[2]) ? "" : m[2], id, phase: meta[0] ?? "", branch, note: meta.filter((x, i) => i > 0 && !/^Branch:/i.test(x)).join(" · "), tips });
     }
     if (title && steps.length) rotations.push({ title, fromLevel, steps });
   }
   return { rotations, intros };
+}
+
+/** Top-level items of a list (<ul>/<ol>), each with its own text and the texts of its sub-items. */
+function listItems(list: string): { text: string; sub: string[]; html: string }[] {
+  const out: { text: string; sub: string[]; html: string }[] = [];
+  let depth = 0;
+  let start = -1;
+  for (const m of list.matchAll(/<(\/?)(ul|ol|li)\b[^>]*>/g)) {
+    const close = m[1] === "/";
+    const at = m.index ?? 0;
+    if (m[2] === "li" && !close && depth === 1) start = at + m[0].length;
+    if (m[2] === "li" && close && depth === 1 && start >= 0) {
+      const body = list.slice(start, at);
+      const own = body.replace(/<(ul|ol)\b[\s\S]*$/, "");
+      const sub = [...body.slice(own.length).matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((x) => htmlText(x[1].replace(/<(ul|ol)\b[\s\S]*$/, ""))).filter(Boolean);
+      out.push({ text: htmlText(own), sub, html: own });
+      start = -1;
+    }
+    if (m[2] !== "li") depth += close ? -1 : 1;
+  }
+  return out;
+}
+
+/**
+ * Guides that write the rotation as text ("Skill Rotation" with lists under
+ * "Early Clear", "L22+ Single Target"...): each list is a rotation, each item a step.
+ */
+export function parseTextRotations(html: string, skillNames: string[]): RawRotation[] {
+  const sec = html.match(/<h([23])[^>]*>(?:<[^>]+>)*\s*(?:Skill )?Rotations?\s*(?:<[^>]+>)*<\/h\1>([\s\S]*?)(?=<h[23][ >])/i)?.[2];
+  if (!sec) return [];
+  // tab names shown above the lists ("Single Target", "Clear"), used when a list has no caption
+  const firstFig = sec.search(/<figure/);
+  const tabs = [...sec.slice(0, firstFig < 0 ? 0 : firstFig).matchAll(/<mark[^>]*>([^<]{2,40})<\/mark>/g)].map((m) => m[1].trim());
+  const names = [...new Set(skillNames)].filter((n) => n.length > 2).sort((a, b) => b.length - a.length);
+  // the skill the step talks about: the first one named in it
+  const nameIn = (h: string, t: string) => {
+    const marked = [
+      ...[...h.matchAll(/data-poe2-text="([^"]+)"/g)].map((m) => m[1]),
+      ...[...h.matchAll(/class="poe2-[a-z-]+"[^>]*>([^<]{2,60})</g)].map((m) => m[1]),
+    ].map((n) => n.replace(/&#x27;/g, "'").replace(/&amp;/g, "&").trim());
+    const all = [...new Set([...marked, ...names.filter((n) => t.includes(n))])];
+    return all.map((n) => [t.indexOf(n), n] as const).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0] || b[1].length - a[1].length)[0]?.[1] ?? marked[0] ?? "";
+  };
+  const out: RawRotation[] = [];
+  const parts = sec.split(/<figure[^>]*>/).slice(1);
+  parts.forEach((part, k) => {
+    const caption = htmlText(part.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/)?.[1] ?? "") || tabs[k] || "";
+    const list = part.match(/<(ul|ol)\b[\s\S]*<\/\1>/)?.[0];
+    if (!caption || !list) return;
+    const items = listItems(list);
+    const steps = items
+      .map((it, i) => ({ n: i + 1, name: nameIn(it.html, it.text), phase: "", note: it.text, tips: it.sub }))
+      .filter((s) => s.note);
+    if (steps.some((s) => s.name)) out.push({ title: caption, fromLevel: 1, text: true, steps: steps.map((s) => ({ ...s, name: s.name || "—" })) });
+  });
+  return out;
 }
 
 /** Translate guide text keeping skill names in English (they are the names in the game). */
@@ -363,7 +480,46 @@ async function translateKeeping(texts: string[], names: string[]): Promise<strin
 
 const gemKey = (id: string) => id.replace("/Items/Gem/", "/Items/Gems/");
 
+/**
+ * Name of a gem the wiki does not know yet (new in this patch): the guide page names it
+ * ("Fury of the Mountain"), and the id spells it ("SkillGemBearFuryOfTheMountain").
+ */
+/**
+ * A base the wiki does not know yet ("FourHelmetStr11", new in this patch):
+ * "Helmet (Armour)" instead of the code, from its kind and attribute.
+ */
+function readableBase(id: string) {
+  const tail = id.split("/").pop() ?? id;
+  const m = tail.match(/^Four([A-Z][a-z]+)((?:Str|Dex|Int)*)/);
+  if (!m) return tail;
+  const kinds: Record<string, string> = { Body: "Body Armour", Helmet: "Helmet", Gloves: "Gloves", Boots: "Boots", Shield: "Shield", Focus: "Focus", Ring: "Ring", Amulet: "Amulet", Belt: "Belt" };
+  const def: Record<string, string> = { Str: "Armour", Dex: "Evasion", Int: "Energy Shield" };
+  const attrs = (m[2].match(/Str|Dex|Int/g) ?? []).map((a) => def[a]);
+  const kind = kinds[m[1]] ?? m[1];
+  return attrs.length && !/Focus|Ring|Amulet|Belt/.test(kind) ? `${kind} (${attrs.join("/")})` : kind;
+}
+
+/** "Player Default Spear Off Hand" is the attack every spear has. */
+function friendlyGem(name: string) {
+  const m = name.match(/^Player Default (\w+)/);
+  return m ? `${m[1]} Attack` : name;
+}
+
+function guessGemName(id: string, pageNames: string[]): string {
+  const tail = id.split("/").pop() ?? "";
+  if (!/Gem/.test(tail)) return "";
+  const core = tail.replace(/^(Skill|Support)Gem/, "");
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const want = norm(core);
+  const hit = pageNames
+    .filter((n) => norm(n) && (want === norm(n) || want.endsWith(norm(n))))
+    .sort((a, b) => norm(b).length - norm(a).length)[0];
+  if (hit) return hit;
+  return core.replace(/^(Bear|Wolf|Wyvern|Ascendancy)(?=[A-Z])/, "").replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/\bOf\b/g, "of").replace(/\bThe\b/g, "the").replace(/ One$/, " I").replace(/ Two$/, " II").replace(/ Three$/, " III");
+}
+
 async function buildPlan(classId: string): Promise<ClassPlan> {
+  const failsBefore = wikiFailures.n;
   const slugs = GUIDES[classId];
   if (!slugs) throw new Error("ainda não há guia de leveling para esta classe no Maxroll");
   let pl: Awaited<ReturnType<typeof plannerFor>> | undefined;
@@ -379,6 +535,10 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
   if (!pl) throw lastErr instanceof Error ? lastErr : new Error("não consegui ler o guia");
   const { data } = pl;
   const { map: embeds, items: mentioned } = embedNames(data);
+  const pageNames = [...new Set([
+    ...[...pl.html.matchAll(/data-poe2-text="([^"]+)"/g)].map((m) => m[1]),
+    ...[...pl.html.matchAll(/class="poe2-[a-z-]+"[^>]*>([^<]{2,60})</g)].map((m) => m[1]),
+  ].map((n) => n.replace(/&#x27;/g, "'").replace(/&amp;/g, "&")))];
 
   // everything the wiki has to name
   const usedItems = new Set<number>();
@@ -398,7 +558,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
     cargo("mods", "mods.id,mods.stat_text", "id", modIds),
   ]);
   const byMeta = new Map(rows.map((r) => [r["metadata id"] ?? "", r]));
-  const armour = await armourStats([...usedItems].map((id) => data.items[String(id)]?.base).filter(Boolean) as string[]);
+  const armour = await baseStats([...usedItems].map((id) => data.items[String(id)]?.base).filter(Boolean) as string[]);
   const modText = new Map(modRows.map((r) => [r.id ?? "", cleanWiki(r["stat text"] ?? "")]));
 
   // unique items: the planner keeps only the base, the wiki lists the uniques on it
@@ -415,7 +575,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
     const it = data.items[String(id)];
     if (!it) return undefined;
     const base = byMeta.get(it.base);
-    const baseName = base?.name ?? it.base.split("/").pop() ?? "?";
+    const baseName = base?.name ?? readableBase(it.base);
     const rarity = (it.rarity ?? "normal").toUpperCase();
     const uq = rarity === "UNIQUE" ? uniqueFor(it.base) : undefined;
     const mods: string[] = [];
@@ -448,7 +608,9 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
       dropText: uq?.["drop text"] ? cleanWiki(uq["drop text"]!) : undefined,
       note: noteRef,
       runes: ((it.sockets ?? []).filter(Boolean) as string[]).map((s) => byMeta.get(s)?.name ?? s.split("/").pop() ?? s),
-      defence: armour.get(it.base) ?? null,
+      defence: armour.get(it.base)?.defence ?? null,
+      weapon: armour.get(it.base)?.weapon ?? null,
+      implicit: armour.get(it.base)?.implicit ?? [],
     };
   };
 
@@ -474,7 +636,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
           label: "",
           gems: sk.gems.map((g) => {
             const row = g.id.startsWith("Metadata") ? byMeta.get(gemKey(g.id)) : undefined;
-            return { name: row?.name ?? embeds.get(g.id) ?? "", level: g.level ? String(g.level) : undefined, icon: iconUrl(row?.["inventory icon"]) };
+            return { name: friendlyGem(row?.name ?? embeds.get(g.id) ?? guessGemName(g.id, pageNames)), level: g.level ? String(g.level) : undefined, icon: iconUrl(row?.["inventory icon"]) };
           }),
         }))
         .filter((g) => g.gems.length);
@@ -503,7 +665,16 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
 
   // skill rotations from the guide page, in Portuguese with the skill names kept
   const raw = parseRotations(pl.html);
-  const keep = [...new Set([...pl.html.matchAll(/data-poe2-text="([^"]+)"/g)].map((m) => m[1].replace(/&#x27;/g, "'")))];
+  for (const r of raw.rotations) for (const s of r.steps) {
+    if (s.name || !s.id) continue;
+    s.name = friendlyGem(byMeta.get(s.id)?.name ?? byMeta.get(gemKey(s.id))?.name ?? embeds.get(s.id) ?? guessGemName(s.id, pageNames));
+  }
+  for (const r of raw.rotations) r.steps = r.steps.filter((s) => s.name);
+  if (!raw.rotations.length) {
+    const known = [...pageNames, ...stages.flatMap((s) => s.groups.flatMap((g) => g.gems.map((x) => x.name)))];
+    raw.rotations = parseTextRotations(pl.html, known);
+  }
+  const keep = [...pageNames];
   for (const r of raw.rotations) for (const s of r.steps) keep.push(s.name);
   const src: string[] = [];
   const add = (t?: string) => { if (t && !src.includes(t)) src.push(t); };
@@ -518,8 +689,47 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
       })
     : [];
   const tr = (t?: string) => (t ? ptText[src.indexOf(t)] ?? t : "");
+  // "Act 2 Bossing" starts where the guide's Act 2 step starts
+  const levelOfRotation = (r: RawRotation) => {
+    const lv = r.title.match(/\bL(?:evel|v)?\s*(\d{1,2})\s*\+/i)?.[1];
+    if (lv) return +lv;
+    const act = r.title.match(/\bA(?:ct)?\s*(\d)\b/i)?.[1];
+    if (act) return stages.find((s) => new RegExp(`\\bAct\\s*${act}\\b`, "i").test(s.title))?.minLevel ?? ACT_LEVEL[act] ?? r.fromLevel;
+    if (/endgame|maps?\b|atlas/i.test(r.title)) return 65;
+    const words = (s: string): string[] => s.toLowerCase().match(/[a-z]{4,}/g) ?? [];
+    const named = stages.find((s) => {
+      const w = words(s.title).filter((x) => !/endgame|budget|higher|campaign|leveling/.test(x));
+      return w.length >= 2 && w.every((x) => words(r.title).includes(x));
+    });
+    if (named?.minLevel !== undefined) return named.minLevel;
+    // written as text: the tabs are choices for the same moment
+    if (r.text) return /\bearly\b/i.test(r.title) ? 1 : r.fromLevel;
+    // otherwise: the first step of the guide where you have every skill this rotation uses
+    const names = [...new Set(r.steps.map((s) => s.name.toLowerCase()))];
+    const has = (s: PlanStage) => {
+      const own = new Set(s.groups.flatMap((g) => g.gems.map((x) => x.name.toLowerCase())));
+      return names.every((n) => own.has(n));
+    };
+    const first = stages.find(has);
+    // "Early Clear": early, whatever section of the guide it is in
+    const from = /\bearly\b/i.test(r.title) ? 1 : r.fromLevel;
+    return Math.max(from, first?.minLevel ?? from);
+  };
+  // guide steps with the same name ("General Mapping" x3): number them
+  const seenTitle = new Map<string, number>();
+  for (const s of stages) {
+    const n = (seenTitle.get(s.title) ?? 0) + 1;
+    seenTitle.set(s.title, n);
+    if (n > 1) s.title = `${s.title} (${n})`;
+  }
+  // the same rotation shown in several tabs of the guide: keep it once
+  const seenRot = new Set<string>();
+  raw.rotations = raw.rotations.filter((r) => {
+    const k = r.title + "|" + r.steps.map((s) => s.n + s.name).join(",");
+    return !seenRot.has(k) && !!seenRot.add(k);
+  });
   const rotations: Rotation[] = raw.rotations.map((r) => ({
-    title: tr(r.title), titleEn: r.title, fromLevel: r.fromLevel,
+    title: tr(r.title), titleEn: r.title, fromLevel: levelOfRotation(r),
     steps: r.steps.map((s) => ({ n: s.n, name: s.name, phase: s.phase, branch: s.branch ? tr(s.branch) : undefined, branchEn: s.branch, note: tr(s.note), noteEn: s.note, tips: s.tips.map(tr), tipsEn: s.tips })),
   }));
   const rotIntros: RotIntro[] = raw.intros.map((i) => ({ fromLevel: i.fromLevel, title: tr(i.title), titleEn: i.title, text: i.text.map(tr), textEn: i.text }));
@@ -529,6 +739,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
     rotations,
     rotIntros,
     rotEnglish,
+    partial: wikiFailures.n > failsBefore || undefined,
     className: classId,
     ascendancy: first?.ascendancy?.replace(/\d+$/, ""),
     level: String(first?.level ?? ""),
@@ -553,9 +764,14 @@ export async function classPlan(classId: string, force = false): Promise<ClassPl
   } catch {
     /* none */
   }
-  if (cached && !force && cached.rotations && cached.stages?.[0]?.items?.[0]?.defence !== undefined && !cached.rotEnglish && cached.rotations[0]?.title !== cached.rotations[0]?.titleEn && Date.now() - cached.fetched < 24 * 3600_000) return cached;
+  const complete = (p: ClassPlan) =>
+    !!p.rotations && !p.partial && p.stages?.[0]?.items?.[0]?.implicit !== undefined && !p.rotEnglish &&
+    (!p.rotations.length || p.rotations[0].title !== p.rotations[0].titleEn);
+  if (cached && !force && complete(cached) && Date.now() - cached.fetched < 24 * 3600_000) return cached;
   try {
     const plan = await buildPlan(classId);
+    // the wiki was busy: a complete older plan is better than a new one with holes
+    if (plan.partial && cached && !cached.partial && cached.stages?.[0]?.items?.[0]?.implicit !== undefined) return cached;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(plan));
     return plan;
