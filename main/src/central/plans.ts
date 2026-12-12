@@ -134,8 +134,15 @@ async function post(body: string) {
   );
 }
 
+/** After the translator refuses, wait 5 minutes before asking again (no long waits on screen). */
+let blockedUntil = 0;
+
 async function translateRemote(texts: string[], strict = false): Promise<string[]> {
   if (!texts.length) return texts;
+  if (Date.now() < blockedUntil) {
+    if (strict) throw new Error("tradutor ocupado (HTTP 429)");
+    return texts;
+  }
   const SEP = "\n⁂\n";
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -152,7 +159,8 @@ async function translateRemote(texts: string[], strict = false): Promise<string[
       }
       throw new Error("tradução incompleta");
     } catch (e) {
-      if (attempt === 2) {
+      if (/429/.test(String(e)) && attempt >= 1) blockedUntil = Date.now() + 5 * 60_000;
+      if (attempt === 2 || Date.now() < blockedUntil) {
         if (strict) throw e;
         return texts;
       }

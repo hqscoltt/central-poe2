@@ -21,6 +21,8 @@ export interface GemInfo {
   en?: { desc: string; stats: string[]; levels: string[][] };
   /** gem picture (poe2db), for gems the wiki has no picture of yet */
   icon?: string;
+  /** the translator was busy: the text is still English, asked again later */
+  ptPending?: boolean;
 }
 
 /** The gem picture from poe2db (its page's preview image). */
@@ -109,15 +111,21 @@ async function fetchGems(names: string[]): Promise<GemInfo[]> {
     }
   }
 
-  // Portuguese
+  // Portuguese; if the translator is busy the gem is shown in English now and translated later
   const gems = [...info.values()];
-  const descPt = await (async () => {
-    const out: string[] = [];
-    for (let i = 0; i < gems.length; i += 6) out.push(...(await translate(gems.slice(i, i + 6).map((g) => g.desc || "-"), true)));
-    return out;
-  })();
-  const tr = await translateLines(gems.flatMap((g) => [...g.stats, ...g.levels.flatMap((l) => l.stats)]));
+  let descPt: string[] = [];
+  let tr = new Map<string, string>();
+  let pending = false;
+  try {
+    for (let i = 0; i < gems.length; i += 6) descPt.push(...(await translate(gems.slice(i, i + 6).map((g) => g.desc || "-"), true)));
+    tr = await translateLines(gems.flatMap((g) => [...g.stats, ...g.levels.flatMap((l) => l.stats)]));
+  } catch {
+    pending = true;
+    descPt = [];
+    tr = new Map();
+  }
   gems.forEach((g, i) => {
+    if (pending) g.ptPending = true;
     g.levels.sort((a, b) => a.lv - b.lv);
     g.en = { desc: g.desc, stats: [...g.stats], levels: g.levels.map((l) => [...l.stats]) };
     if (g.desc) g.desc = descPt[i] ?? g.desc;
@@ -146,7 +154,8 @@ export async function gemInfo(names: string[]): Promise<Record<string, GemInfo>>
     }
   }
   const c = cache!;
-  const fresh = (n: string) => c[n] && (!c[n].name || c[n].en) && Date.now() - c[n].at < (c[n].name ? 7 : 1) * 24 * 3600_000;
+  const fresh = (n: string) =>
+    c[n] && (!c[n].name || c[n].en) && Date.now() - c[n].at < (c[n].ptPending ? 0.5 / 24 : c[n].name ? 7 : 1) * 24 * 3600_000;
   const missing = [...new Set(names.filter(Boolean))].filter((n) => !fresh(n));
   let failed = false;
   if (missing.length) {
@@ -176,6 +185,7 @@ export async function gemInfo(names: string[]): Promise<Record<string, GemInfo>>
   }
   const out: Record<string, GemInfo> = {};
   for (const n of names) if (c[n]?.name) out[n] = c[n];
-  if (failed && names.some((n) => n && !c[n])) throw new Error("a wiki está ocupada; tento de novo em instantes");
+  // only when there is nothing at all to show: the screen asks again in a moment
+  if (failed && !Object.keys(out).length && names.some((n) => n && !c[n])) throw new Error("a wiki está ocupada; tento de novo em instantes");
   return out;
 }
