@@ -774,8 +774,10 @@ async function buildPlan(classId: string, only?: string[]): Promise<ClassPlan> {
         if (typeof h === "number") order.push(h);
         else if (typeof h.id === "number") order.push(h.id);
         else {
-          for (const r of h.remove ?? []) { const k = order.indexOf(r); if (k >= 0) order.splice(k, 1); }
-          for (const a of h.add ?? []) if (!order.includes(a)) order.push(a);
+          // a point may come as { id, set }: a weapon-set point, still that node
+          const idOf = (x: unknown) => (typeof x === "number" ? x : (x as { id?: number })?.id);
+          for (const r of h.remove ?? []) { const k = order.indexOf(idOf(r)!); if (k >= 0) order.splice(k, 1); }
+          for (const x of h.add ?? []) { const a = idOf(x); if (typeof a === "number" && !order.includes(a)) order.push(a); }
         }
       }
       const passives = order;

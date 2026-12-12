@@ -567,7 +567,12 @@ export function TreeModal({
   }, []);
   const { tree, alias } = useMemo(() => (base ? treeForClass(base, cls?.name, ascendancy) : { tree: undefined, alias: new Map<number, number>() }), [base, cls, ascendancy]);
   // a guide may name the class's own node id: point it at the node on the tree
-  const path = useMemo(() => rawPath.map((id) => alias.get(id) ?? id), [rawPath, alias]);
+  // points of an older tree that the game removed are skipped, so the count of points stays right
+  const path = useMemo(() => {
+    if (!tree) return rawPath;
+    const ids = new Set(tree.nodes.map((n) => n[0]));
+    return rawPath.map((id) => alias.get(id) ?? id).filter((id) => ids.has(id));
+  }, [rawPath, alias, tree]);
   const onHover = useCallback((n: TreeNode | null, x: number, y: number) => setHover(n ? { n, x, y } : null), []);
   const byId = useMemo(() => new Map(tree?.nodes.map((n) => [n[0], n]) ?? []), [tree]);
   const have = level ? Math.min(path.length, pointsAt(level)) : 0;
