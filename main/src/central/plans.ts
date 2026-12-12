@@ -319,6 +319,8 @@ interface MxProfile {
   equipment: { variants: { name: string; items: Record<string, number>; slotMetadata?: Record<string, { notes?: { root?: unknown } }>; buildMetadata?: { minLevel?: number } }[] };
   passives?: { variants: { name: string; history?: (number | { id?: number; add?: number[]; remove?: number[] })[]; buildMetadata?: { minLevel?: number } }[] };
   skills: { steps?: { name: string; skills: { gems: { id: string; level?: number }[] }[]; buildMetadata?: { minLevel?: number } }[] };
+  /** rotations kept in the build itself */
+  skillRotations?: { name?: string; groups?: { gems?: { id: string }[]; text?: string }[] }[];
 }
 
 async function plannerFor(slug: string) {
@@ -330,7 +332,43 @@ async function plannerFor(slug: string) {
   if (!id) throw new Error("guia sem planner");
   const title = (html.match(/<title>([^<|]+)/)?.[1] ?? slug).trim();
   const p = await getJson<{ name: string; data: string }>(`https://planners.maxroll.gg/profiles/poe2/${id}`);
-  return { url, title, html, data: JSON.parse(p.data) as { profiles: MxProfile[]; items: Record<string, MxItem> } };
+  return { url, title, html, data: normalizePlanner(p.name, JSON.parse(p.data)) };
+}
+
+type MxEmbed = { type: string; name?: string; items?: Record<string, number>; steps?: unknown[]; variants?: unknown[]; ascendancy?: string; charClass?: string; entries?: { id?: string; label?: string }[] };
+
+/**
+ * Maxroll keeps builds in three shapes: a list of profiles (older guides), one
+ * "planner" profile, or loose "embeds" (equipment, skills, tree). All become a list of profiles.
+ */
+function normalizePlanner(name: string, raw: {
+  profiles?: MxProfile[]; items?: Record<string, MxItem>; planner?: MxProfile & { class?: string }; embeds?: MxEmbed[];
+}): { profiles: MxProfile[]; items: Record<string, MxItem> } {
+  const items = raw.items ?? {};
+  if (Array.isArray(raw.profiles) && raw.profiles.length) return { profiles: raw.profiles, items };
+  if (raw.planner?.equipment) return { profiles: [{ ...raw.planner, name: raw.planner.name ?? name }], items };
+  const embeds = raw.embeds ?? [];
+  const eq = embeds.filter((e) => e.type === "equipment" && e.items);
+  const sk = embeds.filter((e) => e.type === "skills" && Array.isArray(e.steps));
+  const pa = embeds.find((e) => e.type === "passives" && Array.isArray(e.variants));
+  const asc = embeds.find((e) => e.type === "ascendancy" || e.ascendancy);
+  if (!eq.length && !sk.length) throw new Error("guia sem build");
+  // the last skills block is the current one ("UPDATED Skills")
+  const skills = sk[sk.length - 1];
+  return {
+    items,
+    profiles: [{
+      name,
+      ascendancy: asc?.ascendancy ?? pa?.ascendancy,
+      equipment: { variants: eq.map((e, i) => ({ name: eq.length > 1 ? e.name ?? `Equipment ${i + 1}` : "Leveling", items: e.items! })) },
+      passives: pa ? { variants: pa.variants as NonNullable<MxProfile["passives"]>["variants"] } : undefined,
+      skills: { steps: (skills?.steps ?? []) as NonNullable<MxProfile["skills"]["steps"]> },
+      // rotation blocks ("Skill Gem Cutting Order" is not a rotation)
+      skillRotations: embeds
+        .filter((e) => e.type === "rotation" && e.entries?.length && !/order|priorit|cutting|engrav/i.test(e.name ?? ""))
+        .map((e) => ({ name: e.name, groups: e.entries!.filter((x) => x.id).map((x) => ({ gems: [{ id: x.id! }], text: x.label ?? "" })) })),
+    }],
+  };
 }
 
 /* ------------------------------------------------------------------ rotations */
@@ -436,14 +474,17 @@ export function parseTextRotations(html: string, skillNames: string[]): RawRotat
     const marked = [
       ...[...h.matchAll(/data-poe2-text="([^"]+)"/g)].map((m) => m[1]),
       ...[...h.matchAll(/class="poe2-[a-z-]+"[^>]*>([^<]{2,60})</g)].map((m) => m[1]),
+      ...[...h.matchAll(/<span data-poe2-id="[^"]+">([^<]{2,60})</g)].map((m) => m[1]),
     ].map((n) => n.replace(/&#x27;/g, "'").replace(/&amp;/g, "&").trim());
     const all = [...new Set([...marked, ...names.filter((n) => t.includes(n))])];
     return all.map((n) => [t.indexOf(n), n] as const).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0] || b[1].length - a[1].length)[0]?.[1] ?? marked[0] ?? "";
   };
   const out: RawRotation[] = [];
-  const parts = sec.split(/<figure[^>]*>/).slice(1);
+  // no pictures: one list under the heading
+  const parts = /<figure/.test(sec) ? sec.split(/<figure[^>]*>/).slice(1) : [sec];
+  const heading = htmlText(html.match(/<h[23][^>]*>(?:<[^>]+>)*\s*((?:Skill )?Rotations?)\s*(?:<[^>]+>)*<\/h[23]>/i)?.[1] ?? "Skill Rotation");
   parts.forEach((part, k) => {
-    const caption = htmlText(part.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/)?.[1] ?? "") || tabs[k] || "";
+    const caption = htmlText(part.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/)?.[1] ?? "") || tabs[k] || (parts.length === 1 ? heading : "");
     const list = part.match(/<(ul|ol)\b[\s\S]*<\/\1>/)?.[0];
     if (!caption || !list) return;
     const items = listItems(list);
@@ -565,7 +606,7 @@ function readableBase(id: string) {
 /** "Player Default Spear Off Hand" is the attack every spear has. */
 function friendlyGem(name: string) {
   const m = name.match(/^Player Default (\w+)/);
-  return m ? `${m[1]} Attack` : name;
+  return m ? `${m[1]} Attack` : name.replace(/^[12]H(?=[A-Z])/, "");
 }
 
 function guessGemName(id: string, pageNames: string[]): string {
@@ -581,9 +622,12 @@ function guessGemName(id: string, pageNames: string[]): string {
   return core.replace(/^(Bear|Wolf|Wyvern|Ascendancy)(?=[A-Z])/, "").replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/\bOf\b/g, "of").replace(/\bThe\b/g, "the").replace(/ One$/, " I").replace(/ Two$/, " II").replace(/ Three$/, " III");
 }
 
-async function buildPlan(classId: string): Promise<ClassPlan> {
+/** A plan from one given Maxroll guide (any build, not only the class default). */
+export const planFromGuide = (classId: string, slug: string) => buildPlan(classId, [slug]);
+
+async function buildPlan(classId: string, only?: string[]): Promise<ClassPlan> {
   const failsBefore = wikiFailures.n;
-  const slugs = GUIDES[classId];
+  const slugs = only ?? GUIDES[classId];
   if (!slugs) throw new Error("ainda não há guia de leveling para esta classe no Maxroll");
   let pl: Awaited<ReturnType<typeof plannerFor>> | undefined;
   let lastErr: unknown;
@@ -601,6 +645,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
   const pageNames = [...new Set([
     ...[...pl.html.matchAll(/data-poe2-text="([^"]+)"/g)].map((m) => m[1]),
     ...[...pl.html.matchAll(/class="poe2-[a-z-]+"[^>]*>([^<]{2,60})</g)].map((m) => m[1]),
+    ...[...pl.html.matchAll(/<span data-poe2-id="[^"]+">([^<]{2,60})</g)].map((m) => m[1]),
   ].map((n) => n.replace(/&#x27;/g, "'").replace(/&amp;/g, "&")))];
 
   // everything the wiki has to name
@@ -689,11 +734,12 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
 
   const stages: PlanStage[] = [];
   for (const pr of data.profiles) {
+    const own: PlanStage[] = [];
     const variants = pr.equipment.variants.map((v) => ({ v, min: v.buildMetadata?.minLevel ?? levelFromName(v.name) ?? 0 }));
     const steps = pr.skills.steps?.length ? pr.skills.steps : [{ name: pr.name, skills: [], buildMetadata: pr.buildMetadata }];
     const profMin = pr.buildMetadata?.minLevel ?? levelFromName(pr.name);
     for (const st of steps) {
-      const min = st.buildMetadata?.minLevel || levelFromName(st.name) || profMin || (stages.length ? undefined : 1);
+      const min = st.buildMetadata?.minLevel || levelFromName(st.name) || profMin || (own.length || stages.length ? undefined : 1);
       const eff = min ?? 65;
       const pick = [...variants].filter((x) => x.min <= eff).pop() ?? variants[0];
       const items: PlanItem[] = [];
@@ -726,8 +772,25 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
       }
       const passives = order;
       const title = data.profiles.length > 1 && steps.length > 1 ? `${pr.name} · ${st.name}` : st.name;
-      stages.push({ title, minLevel: min ?? 65, guessed: min === undefined, groups, items, passives });
+      own.push({ title, minLevel: min, guessed: min === undefined, groups, items, passives });
     }
+    // numbered steps ("1. Spark", "2. Add Frost Bomb"): the guide's order
+    const num = (s: PlanStage) => +(s.title.match(/(?:^|· )(\d{1,2})\.\s/)?.[1] ?? NaN);
+    const numbered = own.length > 1 && own.every((s) => !isNaN(num(s)));
+    if (numbered) own.sort((a, b) => num(a) - num(b));
+    // steps without a level: between the steps around them (an estimate, shown as such)
+    for (let i = 0; i < own.length; i++) {
+      if (own[i].minLevel !== undefined) continue;
+      let j = i;
+      while (j < own.length && own[j].minLevel === undefined) j++;
+      const from = i > 0 ? own[i - 1].minLevel! : 1;
+      const to = j < own.length ? Math.max(own[j].minLevel!, from) : Math.max(65, from);
+      const gap = j - i + 1;
+      for (let k = i; k < j; k++) own[k].minLevel = Math.round(from + ((to - from) * (k - i + 1)) / gap);
+    }
+    // numbered guides: never go back in level
+    if (numbered) for (let i = 1; i < own.length; i++) if (own[i].minLevel! < own[i - 1].minLevel!) { own[i].minLevel = own[i - 1].minLevel; own[i].guessed = true; }
+    stages.push(...own);
   }
   stages.sort((a, b) => (a.minLevel ?? 0) - (b.minLevel ?? 0));
 
@@ -747,6 +810,22 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
     const known = [...pageNames, ...stages.flatMap((s) => s.groups.flatMap((g) => g.gems.map((x) => x.name)))];
     raw.rotations = parseTextRotations(pl.html, known);
   }
+  // last: the rotations saved in the build itself
+  if (!raw.rotations.length) {
+    const gemName = (id: string) => friendlyGem(byMeta.get(gemKey(id))?.name ?? byMeta.get(id)?.name ?? embeds.get(id) ?? guessGemName(id, pageNames));
+    for (const pr of data.profiles)
+      for (const r of pr.skillRotations ?? []) {
+        const steps: RawRotation["steps"] = [];
+        (r.groups ?? []).forEach((g, i) => {
+          for (const gem of g.gems ?? []) {
+            const name = gemName(gem.id);
+            if (name) steps.push({ n: i + 1, name, phase: "", note: htmlText(g.text ?? ""), tips: [] });
+          }
+        });
+        const generic = !r.name || /^rotation embed\s*\d*$/i.test(r.name);
+        if (steps.length) raw.rotations.push({ title: generic ? `Skill Rotation ${raw.rotations.length + 1}` : r.name!, fromLevel: 1, steps });
+      }
+  }
   const keep = [...pageNames];
   for (const r of raw.rotations) for (const s of r.steps) keep.push(s.name);
   const src: string[] = [];
@@ -764,7 +843,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
   const tr = (t?: string) => (t ? ptText[src.indexOf(t)] ?? t : "");
   // "Act 2 Bossing" starts where the guide's Act 2 step starts
   const levelOfRotation = (r: RawRotation) => {
-    const lv = r.title.match(/\bL(?:evel|v)?\s*(\d{1,2})\s*\+/i)?.[1];
+    const lv = r.title.match(/\bL(?:evel|v)?\s*(\d{1,2})\s*(?:\+|to\b|-|–)/i)?.[1];
     if (lv) return +lv;
     const act = r.title.match(/\bA(?:ct)?\s*(\d)\b/i)?.[1];
     if (act) return stages.find((s) => new RegExp(`\\bAct\\s*${act}\\b`, "i").test(s.title))?.minLevel ?? ACT_LEVEL[act] ?? r.fromLevel;
@@ -775,10 +854,10 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
       return w.length >= 2 && w.every((x) => words(r.title).includes(x));
     });
     if (named?.minLevel !== undefined) return named.minLevel;
-    // written as text: the tabs are choices for the same moment
-    if (r.text) return /\bearly\b/i.test(r.title) ? 1 : r.fromLevel;
     // otherwise: the first step of the guide where you have every skill this rotation uses
-    const names = [...new Set(r.steps.map((s) => s.name.toLowerCase()))];
+    // skills the build gets at some point (names the guide only mentions do not count)
+    const everywhere = new Set(stages.flatMap((s) => s.groups.flatMap((g) => g.gems.map((x) => x.name.toLowerCase()))));
+    const names = [...new Set(r.steps.map((s) => s.name.toLowerCase()))].filter((n) => everywhere.has(n));
     const has = (s: PlanStage) => {
       const own = new Set(s.groups.flatMap((g) => g.gems.map((x) => x.name.toLowerCase())));
       return names.every((n) => own.has(n));

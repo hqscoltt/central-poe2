@@ -1092,7 +1092,7 @@ export function RotationView({ build, stage, level }: { build: ImportedBuild; st
   if (!rots.length && !build.auto)
     return <p className="hint">{en ? "Imported builds bring no rotation. Use “Usar a recomendada” to see the guide's rotation." : "Builds importadas não trazem rotação. Clique em “Usar a recomendada” para ver a rotação do guia."}</p>;
   if (!rots.length)
-    return <p className="hint">{en ? "This guide has no skill rotation." : "Este guia não traz rotação de skills. Use a ordem: entrar em combate com a skill de movimento, aplicar os efeitos (armadilhas, marcas) e depois a skill de dano principal."}</p>;
+    return <p className="hint">{en ? "This guide has no skill rotation. Use the skills in the “Skills and gems” tab: the ones that set up the fight (marks, curses, summons) first, then your main damage skill." : "Este guia não traz rotação de skills. Use as skills da aba “Skills e gemas”: as que preparam o combate (marcas, maldições, invocações) primeiro e depois a skill de dano principal."}</p>;
 
   // two phases: early / late; more (one per act): "from level X"
   const phaseName = (p: number) =>
