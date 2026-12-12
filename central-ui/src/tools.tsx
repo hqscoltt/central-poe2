@@ -134,6 +134,11 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
           <LangToggle />
           <AccountButton charName={ch.cur?.name} stage={st} />
           <button className="btn gold small" onClick={() => setShowTree(true)} disabled={!st}><Network size={14} /> Árvore</button>
+          {build?.source?.url && (
+            <button className="btn ghost small" title={build.source.url} onClick={() => openUrl(`Guia: ${guideName(build)}`, build.source!.url)}>
+              <BookOpen size={14} /> Ver guia
+            </button>
+          )}
           <button className="btn ghost small" onClick={openPlan}><Import size={14} /> Trocar build</button>
           {build && !build.auto && <button className="btn ghost small" onClick={() => refresh(true)}><Sparkles size={14} /> Usar a recomendada</button>}
           {build?.auto && <button className="icon-btn" title="Atualizar a build" onClick={() => refresh(true)}><RefreshCw size={14} /></button>}
@@ -370,6 +375,11 @@ export function FilterPanel({ openUrl }: { openUrl: (t: string, u: string) => vo
 /* ================================================================ build import */
 
 /** The live part: picks the stage for the character's level and lists what to get next. */
+/** "The Dagger Shadow Leveling Guide" without the site's " for Path of Exile 2…" ending. */
+function guideName(build: ImportedBuild) {
+  return (build.source?.title ?? "guia").replace(/ for Path of Exile 2.*$/i, "").replace(/ - Path of Exile 2.*$/i, "").trim();
+}
+
 function BuildPlan({ build, openUrl }: { build: ImportedBuild; openUrl: (t: string, u: string) => void }) {
   const stages = build.stages?.length ? build.stages : [{ title: "Build", minLevel: 1, groups: build.groups, items: [] }];
   const g = useGame();
@@ -396,6 +406,11 @@ function BuildPlan({ build, openUrl }: { build: ImportedBuild; openUrl: (t: stri
             <button className="btn ghost small" onClick={() => setManual(null)}><RefreshCw size={13} /> Seguir meu personagem</button>
           )}
           <button className="btn gold small" onClick={() => setShowTree(true)}><Network size={14} /> Árvore</button>
+          {build.source?.url && (
+            <button className="btn ghost small" title={build.source.url} onClick={() => openUrl(`Guia: ${guideName(build)}`, build.source!.url)}>
+              <BookOpen size={14} /> Ver guia
+            </button>
+          )}
         </div>
         {stages.length > 1 && (
           <div className="stage-chips">
