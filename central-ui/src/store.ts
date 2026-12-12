@@ -200,6 +200,8 @@ export interface GemGroup { label: string; gems: { name: string; level?: string;
 export interface BuildItem {
   slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[];
   icon?: string; dropLevel?: number; dropText?: string; note?: string; noteEn?: string; runes?: string[];
+  /** defence the armour base gives */
+  defence?: { ar: number; ev: number; es: number } | null;
 }
 export interface BuildStage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[]; passives?: number[] }
 

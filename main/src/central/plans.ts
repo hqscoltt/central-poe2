@@ -34,6 +34,8 @@ export interface PlanGem { name: string; level?: string; icon?: string }
 export interface PlanItem {
   slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[];
   icon?: string; dropLevel?: number; dropText?: string; note?: string; noteEn?: string; runes?: string[];
+  /** defence the base gives (armour pieces only) */
+  defence?: { ar: number; ev: number; es: number } | null;
 }
 export interface PlanStage { title: string; minLevel?: number; guessed?: boolean; groups: { label: string; gems: PlanGem[] }[]; items: PlanItem[]; passives?: number[] }
 export interface RotStep { n: number; name: string; phase: string; branch?: string; branchEn?: string; note: string; noteEn: string; tips: string[]; tipsEn: string[] }
@@ -85,6 +87,24 @@ async function cargo(table: string, fields: string, key: string, values: string[
       for (const r of j.cargoquery ?? []) out.push(r.title);
     } catch {
       /* the plan still works without names for this chunk */
+    }
+  }
+  return out;
+}
+
+/** Armour, evasion and energy shield of armour bases (what the base gives before mods). */
+async function armourStats(metaIds: string[]): Promise<Map<string, { ar: number; ev: number; es: number }>> {
+  const out = new Map<string, { ar: number; ev: number; es: number }>();
+  const uniq = [...new Set(metaIds)].filter(Boolean);
+  const num = (s?: string | null) => +(String(s ?? "0").match(/\d+/)?.[0] ?? 0);
+  for (let i = 0; i < uniq.length; i += 40) {
+    const list = uniq.slice(i, i + 40).map((v) => `"${v.replace(/"/g, '\\"')}"`).join(",");
+    const url = `https://www.poe2wiki.net/w/api.php?action=cargoquery&format=json&limit=500&tables=items,armours&join_on=${encodeURIComponent("items._pageID=armours._pageID")}&fields=${encodeURIComponent("items.metadata_id=id,armours.armour_range_text=ar,armours.evasion_range_text=ev,armours.energy_shield_range_text=es")}&where=${encodeURIComponent(`items.metadata_id IN (${list})`)}`;
+    try {
+      const j = await getJson<{ cargoquery?: { title: Row }[] }>(url);
+      for (const { title: r } of j.cargoquery ?? []) if (r.id) out.set(r.id, { ar: num(r.ar), ev: num(r.ev), es: num(r.es) });
+    } catch {
+      /* the plan still works without it */
     }
   }
   return out;
@@ -378,6 +398,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
     cargo("mods", "mods.id,mods.stat_text", "id", modIds),
   ]);
   const byMeta = new Map(rows.map((r) => [r["metadata id"] ?? "", r]));
+  const armour = await armourStats([...usedItems].map((id) => data.items[String(id)]?.base).filter(Boolean) as string[]);
   const modText = new Map(modRows.map((r) => [r.id ?? "", cleanWiki(r["stat text"] ?? "")]));
 
   // unique items: the planner keeps only the base, the wiki lists the uniques on it
@@ -427,6 +448,7 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
       dropText: uq?.["drop text"] ? cleanWiki(uq["drop text"]!) : undefined,
       note: noteRef,
       runes: ((it.sockets ?? []).filter(Boolean) as string[]).map((s) => byMeta.get(s)?.name ?? s.split("/").pop() ?? s),
+      defence: armour.get(it.base) ?? null,
     };
   };
 
@@ -531,7 +553,7 @@ export async function classPlan(classId: string, force = false): Promise<ClassPl
   } catch {
     /* none */
   }
-  if (cached && !force && cached.rotations && !cached.rotEnglish && cached.rotations[0]?.title !== cached.rotations[0]?.titleEn && Date.now() - cached.fetched < 24 * 3600_000) return cached;
+  if (cached && !force && cached.rotations && cached.stages?.[0]?.items?.[0]?.defence !== undefined && !cached.rotEnglish && cached.rotations[0]?.title !== cached.rotations[0]?.titleEn && Date.now() - cached.fetched < 24 * 3600_000) return cached;
   try {
     const plan = await buildPlan(classId);
     fs.mkdirSync(path.dirname(file), { recursive: true });

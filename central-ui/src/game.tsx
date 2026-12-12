@@ -69,7 +69,7 @@ export function useBuild(classId: string) {
     [classId, setBuild],
   );
   // auto builds saved before the rotations existed are fetched again
-  const stale = !!build?.auto && (build.rotations === undefined || !!build.rotEnglish || (!!build.rotations[0] && build.rotations[0].title === build.rotations[0].titleEn));
+  const stale = !!build?.auto && (build.rotations === undefined || !!build.stages?.[0]?.items?.length && build.stages[0].items[0].defence === undefined || !!build.rotEnglish || (!!build.rotations[0] && build.rotations[0].title === build.rotations[0].titleEn));
   const needs = !build || (build.auto && build.classId !== classId);
   useEffect(() => {
     if (!stale || needs) return;
@@ -665,6 +665,40 @@ const actName = (lv: number | undefined, lang: Lang) => {
 const itemKey = (it: BuildItem) => `${it.slot}|${it.name}|${it.base}`;
 
 /** The item card in the game's style (used on hover). */
+/** "Evasão 53 · Escudo de energia 25": what the armour base gives. */
+function defenceText(it: BuildItem, lang: Lang) {
+  const d = it.defence;
+  if (!d) return "";
+  const en = lang === "en";
+  const parts = [
+    d.ar ? `${en ? "Armour" : "Armadura"} ${d.ar}` : "",
+    d.ev ? `${en ? "Evasion" : "Evasão"} ${d.ev}` : "",
+    d.es ? `${en ? "Energy Shield" : "Escudo de energia"} ${d.es}` : "",
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+/** Which defence the build's armour pieces are, from their bases (not from one mod). */
+function buildDefence(items: BuildItem[], lang: Lang) {
+  const en = lang === "en";
+  const armour = items.filter((i) => i.defence && /Helmet|Body Armour|Gloves|Boots|Shield/.test(i.slot));
+  if (!armour.length) return null;
+  const sum = { ar: 0, ev: 0, es: 0 };
+  for (const i of armour) { sum.ar += i.defence!.ar; sum.ev += i.defence!.ev; sum.es += i.defence!.es; }
+  const names: [number, string][] = [
+    [sum.ar, en ? "Armour" : "Armadura"],
+    [sum.ev, en ? "Evasion" : "Evasão"],
+    [sum.es, en ? "Energy Shield" : "Escudo de energia"],
+  ];
+  const used = names.filter(([v]) => v > 0).sort((a, b) => b[0] - a[0]);
+  if (!used.length) return null;
+  if (used.length === 1) return en ? `${used[0][1]} — pick armour pieces of this type.` : `${used[0][1]} — escolha peças de armadura desse tipo.`;
+  const list = used.map(([, n]) => n).join(" + ");
+  return en
+    ? `${list} — hybrid pieces (they give both, more ${used[0][1]}). Pick helmet, body, gloves and boots of this mixed type.`
+    : `${list} — peças híbridas (dão as duas coisas, mais ${used[0][1]}). Procure elmo, peitoral, luvas e botas desse tipo misto.`;
+}
+
 function ItemCard({ it, lang }: { it: BuildItem; lang: Lang }) {
   const en = lang === "en";
   const note = en ? it.noteEn ?? it.note : it.note;
@@ -677,6 +711,7 @@ function ItemCard({ it, lang }: { it: BuildItem; lang: Lang }) {
       <div className="poe-body">
         <span className="dim">{slotName(it.slot, lang)} · {rarityName(it.rarity, lang)}</span>
         {it.levelReq ? <span className="dim">{en ? "Requires Level" : "Requer nível"} <b>{it.levelReq}</b></span> : null}
+        {defenceText(it, lang) && <span className="def-line">{defenceText(it, lang)}</span>}
         {!!it.runes?.length && <><hr /><span className="rune">{en ? "Runes" : "Runas"}: {it.runes.join(", ")}</span></>}
         {it.mods.length > 0 && <><hr />{it.mods.map((m, j) => <span key={j} className="mod">{m}</span>)}</>}
         {note && <><hr /><span className="note">{note}</span></>}
@@ -1322,8 +1357,12 @@ export function GearFocus({ stage, cls }: { stage: BuildStage; cls?: ClassInfo }
       <ul className="focus-list">
         <li>
           <b>{en ? "Defence:" : "Defesa:"}</b>{" "}
-          {defs.length ? defs.map((d) => name(d)).join(" + ") : cls?.defense ?? "—"}
-          {en ? " — pick armour pieces (helmet, body, gloves, boots) of this type." : " — escolha peças de armadura (elmo, peitoral, luvas, botas) desse tipo."}
+          {buildDefence(stage.items, lang) ?? (
+            <>
+              {defs.length ? defs.map((d) => name(d)).join(" + ") : cls?.defense ?? "—"}
+              {en ? " — pick armour pieces (helmet, body, gloves, boots) of this type." : " — escolha peças de armadura (elmo, peitoral, luvas, botas) desse tipo."}
+            </>
+          )}
         </li>
         {weapon && (
           <li><b>{en ? "Weapon:" : "Arma:"}</b> {weapon.base}{off ? ` + ${off.base}` : ""}{en ? " — upgrade it often; the weapon is most of your damage." : " — troque sempre que achar uma melhor; a arma é quase todo o seu dano."}</li>
