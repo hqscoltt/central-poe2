@@ -982,7 +982,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
               </span>
               {rank.get(main.name) !== undefined && rank.get(main.name)! < 3 && groups.length > 1 && (
                 <span className="up-rank" title={en ? "Order to level up with an Uncut Skill Gem: the build's main skills first" : "Ordem para subir com uma Uncut Skill Gem: as skills principais da build primeiro"}>
-                  {rank.get(main.name)! + 1}º {en ? "to level" : "a subir"}
+                  {en ? `#${rank.get(main.name)! + 1} to level` : `${rank.get(main.name)! + 1}º a subir`}
                 </span>
               )}
               {cur && (tx?.levels.length ?? 0) > 1 && (
