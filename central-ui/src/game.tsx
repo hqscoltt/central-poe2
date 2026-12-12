@@ -539,16 +539,35 @@ function TreeCanvas({
   );
 }
 
+/**
+ * Two classes share each start (Shadow and Monk…), and some nodes near it are
+ * different for each: show the chosen class's own version of them.
+ */
+function treeForClass(t: PassiveTree, cls?: string, asc?: string): { tree: PassiveTree; alias: Map<number, number> } {
+  const alias = new Map<number, number>();
+  if (!cls || !t.variants) return { tree: t, alias };
+  const nodes = t.nodes.map((n): TreeNode => {
+    const v = (asc && t.variants![n[0]]?.[asc]) || t.variants![n[0]]?.[cls];
+    if (!v) return n;
+    if (v[3]) alias.set(v[3], n[0]);
+    return [n[0], n[1], n[2], n[3], v[0], v[1], n[6], v[2] >= 0 ? v[2] : n[7]];
+  });
+  return { tree: { ...t, nodes }, alias };
+}
+
 export function TreeModal({
-  cls, ascendancy, path = [], level, onClose,
+  cls, ascendancy, path: rawPath = [], level, onClose,
 }: { cls?: ClassInfo; ascendancy?: string; path?: number[]; level?: number; onClose: () => void }) {
-  const [tree, setTree] = useState<PassiveTree>();
+  const [base, setBase] = useState<PassiveTree>();
   const [err, setErr] = useState<string>();
   const [hover, setHover] = useState<{ n: TreeNode; x: number; y: number } | null>(null);
   const [q, setQ] = useState("");
   useEffect(() => {
-    loadTree().then(setTree, (e: Error) => setErr(e.message));
+    loadTree().then(setBase, (e: Error) => setErr(e.message));
   }, []);
+  const { tree, alias } = useMemo(() => (base ? treeForClass(base, cls?.name, ascendancy) : { tree: undefined, alias: new Map<number, number>() }), [base, cls, ascendancy]);
+  // a guide may name the class's own node id: point it at the node on the tree
+  const path = useMemo(() => rawPath.map((id) => alias.get(id) ?? id), [rawPath, alias]);
   const onHover = useCallback((n: TreeNode | null, x: number, y: number) => setHover(n ? { n, x, y } : null), []);
   const byId = useMemo(() => new Map(tree?.nodes.map((n) => [n[0], n]) ?? []), [tree]);
   const have = level ? Math.min(path.length, pointsAt(level)) : 0;

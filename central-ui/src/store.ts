@@ -147,7 +147,11 @@ export interface TreeArt {
   tile: Sprite;
   classes: Record<string, { file: string; sprite: Sprite; x: number; y: number; half: number }>;
 }
-export interface PassiveTree { version: string; nodes: TreeNode[]; edges: TreeEdge[]; starts: Record<string, number>; bounds: [number, number, number, number]; art: TreeArt }
+export interface PassiveTree {
+  version: string; nodes: TreeNode[]; edges: TreeEdge[]; starts: Record<string, number>; bounds: [number, number, number, number]; art: TreeArt;
+  /** node id -> class -> [name, stats, icon, the class's own node id] */
+  variants?: Record<number, Record<string, [string, string[], number, number]>>;
+}
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 

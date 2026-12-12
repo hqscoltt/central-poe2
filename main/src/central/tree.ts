@@ -30,6 +30,8 @@ export interface PassiveTree {
   nodes: TreeNode[];
   edges: TreeEdge[];
   starts: Record<string, number>;
+  /** node id -> class -> [name, stats, icon, the class's own node id] (Shadow and Monk share a start, etc.) */
+  variants: Record<number, Record<string, [string, string[], number, number]>>;
   bounds: [number, number, number, number];
   art: TreeArt;
 }
@@ -113,6 +115,8 @@ interface LuaNode {
   connections?: LuaList<{ id: number; orbit?: number }>; ascendancyName?: string; classesStart?: LuaList<string>; icon?: string;
   isNotable?: boolean; isKeystone?: boolean; isJewelSocket?: boolean; isAttribute?: boolean; isOnlyImage?: boolean;
   isMultipleChoiceOption?: boolean;
+  /** nodes near a start shared by two classes: what each class gets there instead */
+  options?: Record<string, { id?: number; name?: string; icon?: string; stats?: LuaList<string> }>;
 }
 type LuaSprite = { x: number; y: number; w: number; h: number };
 type LuaBg = { image: string; x: number; y: number; width: number };
@@ -142,6 +146,7 @@ function compact(t: LuaTree): PassiveTree {
   const nodes: TreeNode[] = [];
   const pos = new Map<number, [number, number]>();
   const starts: Record<string, number> = {};
+  const variants: PassiveTree["variants"] = {};
   for (const [key, n] of Object.entries(t.nodes)) {
     const id = +key;
     if (!n || n.group === undefined || n.isOnlyImage || n.isMultipleChoiceOption) continue;
@@ -156,6 +161,9 @@ function compact(t: LuaTree): PassiveTree {
     const kind = n.classesStart ? "s" : n.isKeystone ? "k" : n.isNotable ? "n" : n.isJewelSocket ? "j" : n.isAttribute ? "a" : "o";
     if (n.classesStart) for (const c of Object.values(n.classesStart)) starts[c] = id;
     nodes.push([id, x, y, kind, n.name ?? "", Object.values(n.stats ?? {}), n.ascendancyName ?? null, iconOf(n.icon)]);
+    for (const [cls, o] of Object.entries(n.options ?? {})) {
+      (variants[id] ??= {})[cls] = [o.name ?? n.name ?? "", Object.values(o.stats ?? n.stats ?? {}), iconOf(o.icon ?? n.icon), o.id ?? 0];
+    }
   }
 
   const radii = t.constants.orbitRadii;
@@ -223,6 +231,7 @@ function compact(t: LuaTree): PassiveTree {
     nodes,
     edges,
     starts,
+    variants,
     bounds: [t.min_x, t.min_y, t.max_x, t.max_y],
     art: {
       base: TREE_DIR,
@@ -238,7 +247,7 @@ let memo: PassiveTree | undefined;
 
 export async function passiveTree(): Promise<PassiveTree> {
   if (memo) return memo;
-  const file = path.join(app.getPath("userData"), `passive-tree-${TREE_VERSION}-art.json`);
+  const file = path.join(app.getPath("userData"), `passive-tree-${TREE_VERSION}-v3.json`);
   try {
     const st = fs.statSync(file);
     if (Date.now() - st.mtimeMs < 7 * 24 * 3600_000) return (memo = JSON.parse(fs.readFileSync(file, "utf8")));
