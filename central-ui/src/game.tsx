@@ -925,6 +925,12 @@ const TAG_PT: Record<string, string> = {
 };
 const tagName = (t: string, lang: Lang) => (lang === "en" ? t : TAG_PT[t] ?? t);
 
+const ATTR_NAME = {
+  pt: { str: "Força", dex: "Destreza", int: "Inteligência" },
+  en: { str: "Strength", dex: "Dexterity", int: "Intelligence" },
+} as const;
+const ATTR_SHORT = { pt: { str: "For", dex: "Des", int: "Int" }, en: { str: "Str", dex: "Dex", int: "Int" } } as const;
+
 /**
  * Skills first (the gems that give a skill for the skill bar), then the support
  * gems on their own, each saying which skill it goes into.
@@ -959,6 +965,12 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
     }
   }
 
+  // attributes the supports ask: each socketed support asks its attribute, and they add up
+  const need = { str: 0, dex: 0, int: 0 };
+  for (const g of groups) for (const s of g.gems.slice(1)) { const r = info(s.name)?.req; if (r) need[r.attr] += r.n; }
+  const [mine, setMine] = useStored<{ str?: number; dex?: number; int?: number }>("charAttrs", {});
+  const short = (["str", "dex", "int"] as const).filter((a) => need[a] && mine[a] !== undefined && mine[a]! < need[a]);
+
   // which skill to level first: the build's main skills carry the most supports;
   // ties keep the guide's order (it lists the main skill first)
   const order = groups
@@ -987,6 +999,42 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
             <>Caiu uma <b>Uncut Skill Gem</b>? Suba nesta ordem: <b>{order.slice(0, 3).join(" → ")}</b>. Na tela de Gemcutting, só sobem as gemas que mostram “Level X › Level Y”; as outras já estão no máximo para o seu nível.</>
           )}
         </p>
+      )}
+
+      {(need.str || need.dex || need.int) > 0 && (
+        <div className={"attr-need" + (short.length ? " short" : "")}>
+          <div className="attr-row">
+            <span className="attr-title">
+              {en ? "The supports of this step ask:" : "Os suportes desta etapa pedem:"}
+            </span>
+            {(["str", "dex", "int"] as const).filter((a) => need[a]).map((a) => (
+              <label key={a} className={"attr-box " + a + (short.includes(a) ? " low" : "")}
+                title={en ? `Your ${ATTR_NAME.en[a]} (in game: press C). Leave empty if you don't know.` : `Sua ${ATTR_NAME.pt[a]} (no jogo: tecla C). Deixe vazio se não souber.`}>
+                <b>{need[a]}</b> {ATTR_NAME[lang][a]}
+                <span className="attr-mine">
+                  {en ? "you:" : "você:"}
+                  <input type="number" min={0} max={999} value={mine[a] ?? ""} placeholder="?"
+                    onChange={(e) => setMine({ ...mine, [a]: e.target.value === "" ? undefined : Math.max(0, +e.target.value) })} />
+                </span>
+              </label>
+            ))}
+          </div>
+          {short.length > 0 ? (
+            <p className="attr-warn">
+              <AlertTriangle size={13} />{" "}
+              {short.map((a) => `${en ? "Missing" : need[a] - mine[a]! === 1 ? "Falta" : "Faltam"} ${need[a] - mine[a]!} ${en ? "of" : "de"} ${ATTR_NAME[lang][a]}`).join(" · ")}.{" "}
+              {en
+                ? "Take it on the tree's “+5 to any Attribute” points or from items; until then, socket the most important supports first."
+                : "Pegue nos pontos “+5 to any Attribute” da árvore ou em itens; até lá, coloque primeiro os suportes mais importantes."}
+            </p>
+          ) : (
+            <p className="hint small">
+              {en
+                ? "Each socketed support asks +5 of its attribute, and they add up. In the game the Skills window shows it as “Support Gem Capacity”."
+                : "Cada suporte equipado pede +5 do atributo dele, e eles somam. No jogo, a janela Skills mostra isso como “Support Gem Capacity”."}
+            </p>
+          )}
+        </div>
       )}
 
       <h4 className="sk-title"><Sparkles size={14} /> {en ? "Skills" : "Skills (gemas de skill)"} <small>{groups.length}</small></h4>
@@ -1037,6 +1085,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
                   <span key={j} className={"gem" + (isNew(s.name) ? " new" : "")} {...hover(s.name)}>
                     <GemPic small src={info(s.name)?.icon ?? s.icon} alt={s.name} />
                     {s.name}
+                    {info(s.name)?.req && <i className={"attr-tag " + info(s.name)!.req!.attr}>+{info(s.name)!.req!.n} {ATTR_SHORT[lang][info(s.name)!.req!.attr]}</i>}
                   </span>
                 ))}
               </div>
@@ -1077,6 +1126,11 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
                     <span>
                       <b>{name}</b> {newTag(name)}
                       <small>{en ? "goes into" : "vai em"}: {s.into.join(", ")}</small>
+                      {si?.req && (
+                        <small className={"attr-need-line " + si.req.attr}>
+                          {en ? `Asks +${si.req.n} ${ATTR_NAME.en[si.req.attr]} for each skill it goes into` : `Pede +${si.req.n} de ${ATTR_NAME.pt[si.req.attr]} em cada skill em que for colocado`}
+                        </small>
+                      )}
                     </span>
                   </div>
                   {tx ? (

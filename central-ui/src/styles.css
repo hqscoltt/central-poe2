@@ -833,3 +833,19 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 
 .poe-item .mod.implicit { color: #9fb7d8; }
 
+
+/* attributes the support gems ask */
+.attr-need { border: 1px solid var(--line, #3a3226); border-radius: 8px; padding: 8px 10px; margin: 8px 0 12px; background: rgba(255,255,255,.02); }
+.attr-need.short { border-color: #b4572e; background: rgba(180,87,46,.08); }
+.attr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.attr-title { font-size: 12px; color: var(--muted); }
+.attr-box { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,.04); }
+.attr-box b { font-size: 15px; }
+.attr-box.str b { color: #e0614a; } .attr-box.dex b { color: #6fcf6a; } .attr-box.int b { color: #6aa8ef; }
+.attr-box.low { outline: 1px solid #e0614a; }
+.attr-mine { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.attr-mine input { width: 46px; padding: 2px 4px; font-size: 12px; background: #120f0b; color: var(--text); border: 1px solid var(--line, #3a3226); border-radius: 4px; }
+.attr-warn { margin: 6px 0 0; font-size: 12px; color: #f0a37e; }
+.attr-tag { font-style: normal; font-size: 10px; font-weight: 700; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: rgba(0,0,0,.35); }
+.attr-tag.str, .attr-need-line.str { color: #e0614a; } .attr-tag.dex, .attr-need-line.dex { color: #6fcf6a; } .attr-tag.int, .attr-need-line.int { color: #6aa8ef; }
+.attr-need-line { display: block; font-size: 11px; }

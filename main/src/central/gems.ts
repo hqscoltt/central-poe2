@@ -23,6 +23,52 @@ export interface GemInfo {
   icon?: string;
   /** the translator was busy: the text is still English, asked again later */
   ptPending?: boolean;
+  /**
+   * support gems: the attribute each one asks while socketed (they add up:
+   * three Str supports ask 15 Str). null: not known.
+   */
+  req?: { attr: "str" | "dex" | "int"; n: number } | null;
+}
+
+const ATTR: Record<string, "str" | "dex" | "int"> = { Str: "str", Dex: "dex", Int: "int" };
+
+/** "Support Requirements: +5 Str" from the gem's poe2db page. */
+async function poe2dbReq(name: string): Promise<GemInfo["req"]> {
+  try {
+    const res = await net.fetch(`https://poe2db.tw/us/${encodeURIComponent(name.replace(/ /g, "_"))}`, { headers: { "User-Agent": "Mozilla/5.0 central-poe2" } });
+    if (!res.ok) return null;
+    const text = (await res.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    const m = text.match(/Support Requirements\s*:\s*\+\s*(\d+)\s*(Str|Dex|Int)/);
+    return m ? { attr: ATTR[m[2]], n: +m[1] } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Attribute each support asks: the wiki says which one, poe2db says how much (and covers new gems). */
+async function supportReqs(names: string[]): Promise<Record<string, GemInfo["req"]>> {
+  const out: Record<string, GemInfo["req"]> = {};
+  for (let i = 0; i < names.length; i += 30) {
+    const part = names.slice(i, i + 30);
+    const rows = await query(
+      "items,skill_gems",
+      "items._pageID=skill_gems._pageID",
+      "items.name=name,skill_gems.strength_percent=s,skill_gems.dexterity_percent=d,skill_gems.intelligence_percent=i",
+      `items.name IN (${inList(part)})`,
+    );
+    for (const r of rows) {
+      if (!r.name) continue;
+      const best = (["s", "d", "i"] as const).map((k) => [k, Number(r[k] ?? 0)] as const).sort((a, b) => b[1] - a[1])[0];
+      if (best[1] > 0) out[r.name] = { attr: ({ s: "str", d: "dex", i: "int" } as const)[best[0]], n: 5 };
+    }
+  }
+  // how much, and the gems the wiki does not have yet
+  for (const n of names) {
+    const db = await poe2dbReq(n);
+    if (db) out[n] = db;
+    else if (!(n in out)) out[n] = null;
+  }
+  return out;
 }
 
 /** The gem picture from poe2db (its page's preview image). */
@@ -181,6 +227,17 @@ export async function gemInfo(names: string[]): Promise<Record<string, GemInfo>>
       } catch {
         /* nothing */
       }
+    }
+  }
+  // what each support asks of an attribute (once per gem; no translation needed)
+  const noReq = [...new Set(names)].filter((n) => c[n]?.name && (c[n].support || !c[n].tags.length) && c[n].req === undefined);
+  if (noReq.length) {
+    try {
+      const reqs = await supportReqs(noReq);
+      for (const n of noReq) c[n].req = reqs[n] ?? null;
+      fs.writeFileSync(file(), JSON.stringify(c));
+    } catch {
+      /* asked again next time */
     }
   }
   const out: Record<string, GemInfo> = {};

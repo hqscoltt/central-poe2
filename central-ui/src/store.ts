@@ -128,7 +128,9 @@ interface CentralBridge {
   accountChar(name: string): Promise<Result<{ items: BuildItem[]; gems: AccountGem[] }>>;
 }
 
-export interface GemInfo { name: string; support: boolean; tags: string[]; desc: string; stats: string[]; levels: { lv: number; req: number; stats: string[] }[]; en?: { desc: string; stats: string[]; levels: string[][] }; icon?: string }
+export interface GemInfo { name: string; support: boolean; tags: string[]; desc: string; stats: string[]; levels: { lv: number; req: number; stats: string[] }[]; en?: { desc: string; stats: string[]; levels: string[][] }; icon?: string;
+  /** support gems: attribute asked while socketed (they add up). null: not known */
+  req?: { attr: "str" | "dex" | "int"; n: number } | null }
 export interface GameChar { name: string; cls: string; level: number; at: number }
 export interface AccountStatus { linked: boolean; name?: string }
 export interface AccountChar { name: string; cls: string; level: number; league?: string; current?: boolean }
