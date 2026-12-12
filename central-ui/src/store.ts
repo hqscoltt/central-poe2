@@ -188,7 +188,14 @@ export interface ImportedBuild {
   auto?: boolean;
   classId?: string;
   source?: { title: string; url: string };
+  /** skill rotations from the guide (which skill to press, in order) */
+  rotations?: Rotation[];
+  /** true when the translation failed and the rotation text is still in English */
+  rotEnglish?: boolean;
+  rotIntros?: { fromLevel: number; title: string; titleEn: string; text: string[]; textEn: string[] }[];
 }
+export interface RotStep { n: number; name: string; phase: string; branch?: string; branchEn?: string; note: string; noteEn: string; tips: string[]; tipsEn: string[] }
+export interface Rotation { title: string; titleEn: string; fromLevel: number; steps: RotStep[] }
 export interface GemGroup { label: string; gems: { name: string; level?: string; icon?: string }[] }
 export interface BuildItem {
   slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[];

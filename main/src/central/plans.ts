@@ -36,8 +36,12 @@ export interface PlanItem {
   icon?: string; dropLevel?: number; dropText?: string; note?: string; noteEn?: string; runes?: string[];
 }
 export interface PlanStage { title: string; minLevel?: number; guessed?: boolean; groups: { label: string; gems: PlanGem[] }[]; items: PlanItem[]; passives?: number[] }
+export interface RotStep { n: number; name: string; phase: string; branch?: string; branchEn?: string; note: string; noteEn: string; tips: string[]; tipsEn: string[] }
+export interface Rotation { title: string; titleEn: string; fromLevel: number; steps: RotStep[] }
+export interface RotIntro { fromLevel: number; title: string; titleEn: string; text: string[]; textEn: string[] }
 export interface ClassPlan {
   className?: string; ascendancy?: string; level?: string;
+  rotations?: Rotation[]; rotIntros?: RotIntro[]; rotEnglish?: boolean;
   groups: { label: string; gems: PlanGem[] }[];
   stages: PlanStage[];
   source: { title: string; url: string };
@@ -180,7 +184,89 @@ async function plannerFor(slug: string) {
   if (!id) throw new Error("guia sem planner");
   const title = (html.match(/<title>([^<|]+)/)?.[1] ?? slug).trim();
   const p = await getJson<{ name: string; data: string }>(`https://planners.maxroll.gg/profiles/poe2/${id}`);
-  return { url, title, data: JSON.parse(p.data) as { profiles: MxProfile[]; items: Record<string, MxItem> } };
+  return { url, title, html, data: JSON.parse(p.data) as { profiles: MxProfile[]; items: Record<string, MxItem> } };
+}
+
+/* ------------------------------------------------------------------ rotations */
+
+const htmlText = (s: string) =>
+  s
+    .replace(/<!-- -->/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/ ([.,:;!?)])/g, "$1")
+    .replace(/\( /g, "(")
+    .trim();
+
+interface RawRotation { title: string; fromLevel: number; steps: { n: number; name: string; phase: string; branch?: string; note: string; tips: string[] }[] }
+
+/**
+ * The guide's "skill rotation" widgets: each one is a numbered list of skills to
+ * press in order, with a short note and tips. The heading above a widget says
+ * if it is for the early or the late campaign.
+ */
+function parseRotations(html: string): { rotations: RawRotation[]; intros: { fromLevel: number; title: string; text: string[] }[] } {
+  const heads = [...html.matchAll(/<h3[^>]*>([\s\S]*?)<\/h3>/g)].map((m) => ({ at: m.index ?? 0, end: (m.index ?? 0) + m[0].length, text: htmlText(m[1]) }));
+  const levelOf = (headText: string, body: string) => {
+    if (!/late|end ?game|maps|act [4-9]/i.test(headText)) return 1;
+    return +(body.match(/level (\d{2})/i)?.[1] ?? 0) || 30;
+  };
+  const intros: { fromLevel: number; title: string; text: string[] }[] = [];
+  const rotations: RawRotation[] = [];
+  const starts = [...html.matchAll(/<div class="_Rotation_[^"]*">/g)].map((m) => m.index ?? 0);
+  const introFor = new Map<number, number>();
+  for (let k = 0; k < starts.length; k++) {
+    const at = starts[k];
+    const end = starts[k + 1] ?? at + 40000;
+    const hi = heads.filter((h) => h.at < at).length - 1;
+    const head = heads[hi];
+    let fromLevel = 1;
+    if (head) {
+      if (!introFor.has(hi)) {
+        const body = html.slice(head.end, at);
+        const text = [...body.matchAll(/<(p|li)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => htmlText(m[2])).filter((t) => t.length > 3 && !/^spirit skills:?$/i.test(t));
+        introFor.set(hi, levelOf(head.text, htmlText(body)));
+        intros.push({ fromLevel: introFor.get(hi)!, title: head.text, text: text.slice(0, 8) });
+      }
+      fromLevel = introFor.get(hi)!;
+    }
+    const block = html.slice(at, end);
+    const title = htmlText(block.match(/_Header__name_[^"]*">([\s\S]*?)<\/span><\/div>/)?.[1] ?? "");
+    const cards = block.split(/<div class="_Details_[a-z0-9]+_\d+"(?: data-active="true")?>/).slice(1);
+    const steps: RawRotation["steps"] = [];
+    for (const c of cards) {
+      const t = htmlText(c.match(/_Details__title_[^"]*">([\s\S]*?)<\/div>/)?.[1] ?? "");
+      const m = t.match(/^(\d+)\.\s*(.+)$/);
+      if (!m) continue;
+      const meta = htmlText(c.match(/_Details__meta_[^"]*">([\s\S]*?)<\/div>/)?.[1] ?? "").split(" · ");
+      const after = c.slice(c.search(/_Details__description_/));
+      const tips = [...after.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((x) => htmlText(x[1])).filter(Boolean);
+      const branch = meta.find((x) => /^Branch:/i.test(x))?.replace(/^Branch:\s*/i, "");
+      steps.push({ n: +m[1], name: m[2], phase: meta[0] ?? "", branch, note: meta.filter((x, i) => i > 0 && !/^Branch:/i.test(x)).join(" · "), tips });
+    }
+    if (title && steps.length) rotations.push({ title, fromLevel, steps });
+  }
+  return { rotations, intros };
+}
+
+/** Translate guide text keeping skill names in English (they are the names in the game). */
+async function translateKeeping(texts: string[], names: string[]): Promise<string[]> {
+  const sorted = [...new Set(names)].filter((n) => n.length > 2).sort((a, b) => b.length - a.length);
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = sorted.length ? new RegExp(`\\b(${sorted.map(esc).join("|")})\\b`, "g") : null;
+  const masked = texts.map((t) => (re ? t.replace(re, (n) => `QX${sorted.indexOf(n)}Q`) : t));
+  // small batches, strict: a failure is reported instead of saving English as Portuguese
+  const out: string[] = [];
+  for (let k = 0; k < masked.length; k += 15) out.push(...(await translate(masked.slice(k, k + 15), true)));
+  return out.map((t, i) =>
+    (t ?? texts[i])
+      .replace(/QX\s?(\d+)\s?Q/g, (_, d) => sorted[+d] ?? "")
+      // game words the translator gets wrong
+      .replace(/\bCLEARING\b/g, "LIMPAR GRUPOS").replace(/\bClearing\b/g, "Limpar grupos")
+      .replace(/\bpacotes\b/gi, "grupos").replace(/\bpacote\b/gi, "grupo")
+      .replace(/\bTecer\b/g, "Intercale").replace(/\btecendo\b/g, "intercalando"),
+  );
 }
 
 const gemKey = (id: string) => id.replace("/Items/Gem/", "/Items/Gems/");
@@ -321,8 +407,34 @@ async function buildPlan(classId: string): Promise<ClassPlan> {
   const ptOf = new Map(notes.map((n, i) => [n, pt[i] ?? n]));
   for (const s of stages) for (const it of s.items) if (it.note) { it.noteEn = it.note; it.note = ptOf.get(it.note) ?? it.note; }
 
+  // skill rotations from the guide page, in Portuguese with the skill names kept
+  const raw = parseRotations(pl.html);
+  const keep = [...new Set([...pl.html.matchAll(/data-poe2-text="([^"]+)"/g)].map((m) => m[1].replace(/&#x27;/g, "'")))];
+  for (const r of raw.rotations) for (const s of r.steps) keep.push(s.name);
+  const src: string[] = [];
+  const add = (t?: string) => { if (t && !src.includes(t)) src.push(t); };
+  for (const r of raw.rotations) { add(r.title); for (const s of r.steps) { add(s.note); add(s.branch); s.tips.forEach(add); } }
+  for (const i of raw.intros) { add(i.title); i.text.forEach(add); }
+  let rotEnglish = false;
+  const ptText = src.length
+    ? await translateKeeping(src, keep).catch((e) => {
+        rotEnglish = true;
+        try { fs.writeFileSync(path.join(app.getPath("userData"), "rotation-error.txt"), String(e?.stack ?? e)); } catch { /* ignore */ }
+        return src;
+      })
+    : [];
+  const tr = (t?: string) => (t ? ptText[src.indexOf(t)] ?? t : "");
+  const rotations: Rotation[] = raw.rotations.map((r) => ({
+    title: tr(r.title), titleEn: r.title, fromLevel: r.fromLevel,
+    steps: r.steps.map((s) => ({ n: s.n, name: s.name, phase: s.phase, branch: s.branch ? tr(s.branch) : undefined, branchEn: s.branch, note: tr(s.note), noteEn: s.note, tips: s.tips.map(tr), tipsEn: s.tips })),
+  }));
+  const rotIntros: RotIntro[] = raw.intros.map((i) => ({ fromLevel: i.fromLevel, title: tr(i.title), titleEn: i.title, text: i.text.map(tr), textEn: i.text }));
+
   const first = data.profiles[0];
   return {
+    rotations,
+    rotIntros,
+    rotEnglish,
     className: classId,
     ascendancy: first?.ascendancy?.replace(/\d+$/, ""),
     level: String(first?.level ?? ""),
@@ -347,7 +459,7 @@ export async function classPlan(classId: string, force = false): Promise<ClassPl
   } catch {
     /* none */
   }
-  if (cached && !force && Date.now() - cached.fetched < 24 * 3600_000) return cached;
+  if (cached && !force && cached.rotations && !cached.rotEnglish && cached.rotations[0]?.title !== cached.rotations[0]?.titleEn && Date.now() - cached.fetched < 24 * 3600_000) return cached;
   try {
     const plan = await buildPlan(classId);
     fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -784,3 +784,44 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .gem-tip-head img, .gem-tip-head .gem-dot { width: 34px; height: 34px; object-fit: contain; flex: none; }
 .gem-tip-head span { display: flex; flex-direction: column; }
 .tip.gem-tip small.dim { color: #8a8070; font-style: italic; }
+/* ---- Leveling: skills / rotation tabs */
+.lv-tabs { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.lv-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line, #3a2f22); background: transparent; color: var(--muted, #b9a98f); font: 600 12px/1 "Cinzel", serif; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
+.lv-tabs button:hover { color: var(--gold2); border-color: var(--gold); }
+.lv-tabs button.on { color: #1b1209; background: var(--gold); border-color: var(--gold2); }
+.lv-tabs small { margin-left: auto; color: var(--muted, #9b8c74); font-size: 12px; }
+
+/* ---- skill rotation */
+.rot { display: flex; flex-direction: column; gap: 12px; }
+.rot-phases { display: flex; gap: 6px; flex-wrap: wrap; }
+.rot-phases .chip small { opacity: .75; font-weight: 400; }
+.rot-how { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 12.5px; color: var(--muted, #b9a98f); line-height: 1.45; }
+.rot-how svg { flex: none; margin-top: 2px; color: var(--gold); }
+.rot-intro { font-size: 13px; color: #d8cbb3; border: 1px solid rgba(214,170,92,.18); border-radius: 8px; padding: 6px 10px; background: rgba(0,0,0,.18); }
+.rot-intro summary { cursor: pointer; color: var(--gold2); font-weight: 600; }
+.rot-intro ul { margin: 6px 0 2px 18px; padding: 0; display: grid; gap: 4px; line-height: 1.45; }
+.rot-card { border: 1px solid rgba(214,170,92,.22); border-radius: 10px; padding: 10px 12px; background: linear-gradient(180deg, rgba(40,30,18,.45), rgba(10,8,6,.35)); }
+.rot-card h4 { margin: 0 0 10px; font: 600 13px/1.3 "Cinzel", serif; letter-spacing: .05em; color: var(--gold2); text-transform: uppercase; }
+.rot-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; }
+.rot-slot { display: flex; align-items: center; }
+.rot-arrow { font-size: 22px; color: var(--gold); padding: 0 6px; opacity: .8; }
+.rot-alts { display: flex; flex-direction: column; gap: 4px; }
+.rot-step { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 8px; border-radius: 8px; border: 1px solid rgba(214,170,92,.3); background: rgba(0,0,0,.35); min-width: 150px; max-width: 210px; cursor: help; transition: border-color .15s, background .15s; }
+.rot-step:hover { border-color: var(--gold); background: rgba(214,170,92,.08); }
+.rot-step img { width: 34px; height: 34px; border-radius: 6px; flex: none; }
+.rot-step .gem-dot { width: 34px; height: 34px; flex: none; }
+.rot-step.missing { opacity: .55; border-style: dashed; }
+.rot-step.opener { border-color: #7fb4ff; }
+.rot-n { position: absolute; top: -7px; left: -7px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 11px/1 system-ui, sans-serif; color: #1b1209; background: var(--gold); box-shadow: 0 0 0 2px #120d08; }
+.rot-or { position: absolute; top: -9px; right: 8px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--gold2); background: #120d08; padding: 0 4px; }
+.rot-txt { display: flex; flex-direction: column; min-width: 0; }
+.rot-txt b { font-size: 13px; color: #f1e6cf; }
+.rot-txt small { font-size: 11.5px; color: #c9b89a; line-height: 1.3; }
+.rot-txt em { font-style: normal; font-size: 10.5px; color: #e0a95a; }
+.rot-loop { font-size: 22px; color: var(--gold2); padding-left: 10px; }
+.rot-tips-btn { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 12.5px; }
+.rot-tips-btn svg { transition: transform .15s; }
+.rot-tips-btn svg.flip { transform: rotate(180deg); }
+.rot-tips { list-style: none; margin: 6px 0 0 4px; padding: 0; display: grid; gap: 8px; font-size: 12.5px; color: #d8cbb3; }
+.rot-tips > li > b { color: var(--gold2); }
+.rot-tips ul { margin: 3px 0 0 16px; padding: 0; display: grid; gap: 3px; line-height: 1.45; }

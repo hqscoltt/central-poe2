@@ -16,6 +16,7 @@ import {
   Network,
   Plus,
   RefreshCw,
+  Repeat,
   Sparkles,
   ShieldCheck,
   TrendingDown,
@@ -23,7 +24,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { CLASSES, type ClassInfo, type Def, type Stat } from "./data";
-import { AccountButton, CharPicker, GearDoll, GearFocus, GemList, LangToggle, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame } from "./game";
+import { AccountButton, CharPicker, GearDoll, GearFocus, GemList, LangToggle, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame } from "./game";
 import {
   bridge,
   useStored,
@@ -63,6 +64,7 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
   const { build, loading, error, refresh } = useBuild(cls?.id ?? profile.classId);
   const [manual, setManual] = useStored<number | null>("planLevel", null);
   const [showTree, setShowTree] = useState(false);
+  const [skillTab, setSkillTab] = useStored<"gems" | "rot">("skillTab", "gems");
   const level = manual ?? ch.level ?? 1;
   const stages = build?.stages?.length ? build.stages : [];
   const i = stageIndex(stages, level);
@@ -145,8 +147,14 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
             <GearFocus stage={st} cls={cls} />
           </section>
           <section className="card framed lv-skills">
-            <h3><Gem size={15} /> Skills e gemas · {st.title}</h3>
-            <div className="lv-scroll"><SkillList stage={st} prev={prev} level={level} /></div>
+            <div className="lv-tabs">
+              <button className={skillTab === "gems" ? "on" : ""} onClick={() => setSkillTab("gems")}><Gem size={14} /> Skills e gemas</button>
+              <button className={skillTab === "rot" ? "on" : ""} onClick={() => setSkillTab("rot")}><Repeat size={14} /> Rotação</button>
+              <small>{st.title}</small>
+            </div>
+            <div className="lv-scroll">
+              {skillTab === "rot" && build ? <RotationView build={build} stage={st} level={level} /> : <SkillList stage={st} prev={prev} level={level} />}
+            </div>
           </section>
         </div>
       ) : (

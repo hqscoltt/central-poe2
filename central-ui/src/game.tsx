@@ -4,7 +4,7 @@ import { AlertTriangle, ChevronDown, Crosshair, Gem, Info, MapPinned, Minus, Net
 import { CLASSES, classTrailerEmbed, type ClassInfo } from "./data";
 import {
   bridge, useStored,
-  type AccountChar, type AccountGem, type AccountStatus, type BuildItem, type BuildStage, type GameChar, type GameState, type GemInfo, type ImportedBuild, type PassiveTree, type TreeNode,
+  type AccountChar, type AccountGem, type AccountStatus, type BuildItem, type BuildStage, type GameChar, type GameState, type GemInfo, type ImportedBuild, type PassiveTree, type Rotation, type TreeNode,
 } from "./store";
 
 /* ================================================================ shared state */
@@ -68,7 +68,17 @@ export function useBuild(classId: string) {
     },
     [classId, setBuild],
   );
+  // auto builds saved before the rotations existed are fetched again
+  const stale = !!build?.auto && (build.rotations === undefined || !!build.rotEnglish || (!!build.rotations[0] && build.rotations[0].title === build.rotations[0].titleEn));
   const needs = !build || (build.auto && build.classId !== classId);
+  useEffect(() => {
+    if (!stale || needs) return;
+    if (!loading) refresh(true);
+    // the translator was busy: try again every 10 minutes while the text is still English
+    const t = setInterval(() => refresh(true), 10 * 60_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stale]);
   useEffect(() => {
     if (needs && !loading) refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1004,6 +1014,117 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
         );
       })()}
       {unknown > 0 && <p className="hint">{en ? `+${unknown} new 1.0 gems the guide does not name yet.` : `+${unknown} gemas novas da versão 1.0 que o guia ainda não nomeia.`}</p>}
+    </div>
+  );
+}
+
+/* ================================================================ skill rotation */
+
+/**
+ * The guide's skill rotations: which skill to press first, then next, and so on.
+ * Steps with the same number are alternatives ("this or that").
+ */
+export function RotationView({ build, stage, level }: { build: ImportedBuild; stage: BuildStage; level: number }) {
+  const [lang] = useLang();
+  const en = lang === "en";
+  const rots = build.rotations ?? [];
+  const phases = [...new Set(rots.map((r) => r.fromLevel))].sort((a, b) => a - b);
+  const auto = [...phases].filter((p) => p <= level).pop() ?? phases[0];
+  const [picked, setPicked] = useState<number | null>(null);
+  useEffect(() => setPicked(null), [auto]);
+  const phase = picked ?? auto;
+  const shown = rots.filter((r) => r.fromLevel === phase);
+  const intro = build.rotIntros?.find((i) => i.fromLevel === phase);
+  const names = useMemo(() => [...new Set(rots.flatMap((r) => r.steps.map((s) => s.name)))], [rots]);
+  const info = useGemInfo(names);
+  const have = new Set(stage.groups.flatMap((g) => g.gems.map((x) => x.name)));
+  const [openTips, setOpenTips] = useState<string | null>(null);
+
+  if (!rots.length && !build.auto)
+    return <p className="hint">{en ? "Imported builds bring no rotation. Use “Usar a recomendada” to see the guide's rotation." : "Builds importadas não trazem rotação. Clique em “Usar a recomendada” para ver a rotação do guia."}</p>;
+  if (!rots.length)
+    return <p className="hint">{en ? "This guide has no skill rotation." : "Este guia não traz rotação de skills. Use a ordem: entrar em combate com a skill de movimento, aplicar os efeitos (armadilhas, marcas) e depois a skill de dano principal."}</p>;
+
+  const phaseName = (p: number) => (p <= 1 ? (en ? "Early campaign" : "Começo da campanha") : en ? `Late campaign (lv ${p}+)` : `Fim da campanha (nv ${p}+)`);
+
+  return (
+    <div className="rot">
+      <div className="rot-phases">
+        {phases.map((p) => (
+          <button key={p} className={"chip" + (p === phase ? " on" : "")} onClick={() => setPicked(p)}>
+            {phaseName(p)}{p === auto && <small> · {en ? "your level" : "seu nível"}</small>}
+          </button>
+        ))}
+      </div>
+      <p className="rot-how"><Info size={13} /> {en
+        ? "Press the skills in number order, then start again (↻). Same number = pick one of them."
+        : "Aperte as skills na ordem dos números e depois recomece (↻). Mesmo número = escolha uma delas. Passe o mouse ou clique em “Dicas” para entender cada passo."}</p>
+      {intro && intro.text.length > 0 && (
+        <details className="rot-intro">
+          <summary>{en ? "What the guide says" : "O que o guia explica"}</summary>
+          <ul>{(en ? intro.textEn : intro.text).map((t, k) => <li key={k}>{t}</li>)}</ul>
+        </details>
+      )}
+      {shown.map((r, ri) => {
+        const groups: Rotation["steps"][] = [];
+        for (const s of r.steps) {
+          const last = groups[groups.length - 1];
+          if (last && last[0].n === s.n) last.push(s);
+          else groups.push([s]);
+        }
+        const key = `${phase}-${ri}`;
+        return (
+          <div key={key} className="rot-card">
+            <h4>{en ? r.titleEn : r.title}</h4>
+            <div className="rot-flow">
+              {groups.map((g, gi) => (
+                <div key={gi} className="rot-slot">
+                  {gi > 0 && <span className="rot-arrow">›</span>}
+                  <div className="rot-alts">
+                    {g.map((s, si) => {
+                      const gi2 = info(s.name);
+                      const missing = have.size > 0 && !have.has(s.name);
+                      return (
+                        <div key={si} className={"rot-step" + (missing ? " missing" : "") + (s.phase.toLowerCase() === "opener" ? " opener" : "")}
+                          title={(en ? s.tipsEn : s.tips).join("\n") || undefined}>
+                          {si > 0 && <span className="rot-or">{en ? "or" : "ou"}</span>}
+                          <span className="rot-n">{s.n}</span>
+                          <GemPic src={gi2?.icon} alt={s.name} />
+                          <div className="rot-txt">
+                            <b>{s.name}</b>
+                            <small>{en ? s.noteEn : s.note}</small>
+                            {s.phase.toLowerCase() === "opener" && <em>{en ? "start with this" : "comece por esta"}</em>}
+                            {missing && <em>{en ? "not in your build yet" : "você ainda não tem"}</em>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              <span className="rot-loop" title={en ? "Repeat" : "Repita"}>↻</span>
+            </div>
+            {r.steps.some((s) => s.tips.length) && (
+              <>
+                <button className="link rot-tips-btn" onClick={() => setOpenTips(openTips === key ? null : key)}>
+                  <ChevronDown size={13} className={openTips === key ? "flip" : ""} /> {en ? "Tips for each step" : "Dicas de cada passo"}
+                </button>
+                {openTips === key && (
+                  <ol className="rot-tips">
+                    {r.steps.filter((s) => s.tips.length).map((s, k) => (
+                      <li key={k}>
+                        <b>{s.n}. {s.name}</b>{(s.branch || s.branchEn) && <small> · {en ? s.branchEn : s.branch}</small>}
+                        <ul>{(en ? s.tipsEn : s.tips).map((t, j) => <li key={j}>{t}</li>)}</ul>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })}
+      {build.source?.url && <p className="hint">{en ? "Source:" : "Fonte:"} {build.source.title}</p>}
     </div>
   );
 }
