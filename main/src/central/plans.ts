@@ -117,16 +117,29 @@ function embedNames(root: unknown, map = new Map<string, string>(), items = new 
  * in a link) and a busy answer is tried again. With strict, a failure throws
  * instead of quietly giving the English back, so it is not saved as Portuguese.
  */
-export async function translate(texts: string[], strict = false): Promise<string[]> {
+/** One request at a time with a short pause: bursts make the translator refuse (HTTP 429). */
+let queue: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
+  const run = queue.then(job, job);
+  queue = run.catch(() => undefined).then(() => new Promise((r) => setTimeout(r, 350)));
+  return run;
+}
+async function post(body: string) {
+  return oneAtATime(() =>
+    fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "User-Agent": "central-poe2" },
+      body,
+    }),
+  );
+}
+
+async function translateRemote(texts: string[], strict = false): Promise<string[]> {
   if (!texts.length) return texts;
   const SEP = "\n⁂\n";
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await net.fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "User-Agent": "central-poe2" },
-        body: "q=" + encodeURIComponent(texts.join(SEP)),
-      });
+      const res = await post("q=" + encodeURIComponent(texts.join(SEP)));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = (await res.json()) as [[string, string][]];
       const out = j[0].map((p) => p[0]).join("").split(/\s*⁂\s*/);
@@ -134,7 +147,7 @@ export async function translate(texts: string[], strict = false): Promise<string
       if (texts.length > 1) {
         // the separator got lost: translate one by one
         const one: string[] = [];
-        for (const x of texts) one.push((await translate([x], strict))[0]);
+        for (const x of texts) one.push((await translateRemote([x], strict))[0]);
         return one;
       }
       throw new Error("tradução incompleta");
@@ -143,12 +156,59 @@ export async function translate(texts: string[], strict = false): Promise<string
         if (strict) throw e;
         return texts;
       }
-      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+      // refused: wait longer each time (3s, then 9s)
+      await new Promise((r) => setTimeout(r, 3000 * Math.pow(3, attempt)));
     }
   }
   return texts;
 }
 
+/* Phrase dictionary: every sentence translated once is kept on disk, so only
+   sentences never seen before go to the translator (a guide refresh usually sends none). */
+let dict: Record<string, string> | undefined;
+let dictTimer: NodeJS.Timeout | undefined;
+const dictFile = () => path.join(app.getPath("userData"), "translations-pt.json");
+function loadDict() {
+  if (!dict) {
+    try {
+      dict = JSON.parse(fs.readFileSync(dictFile(), "utf8")) as Record<string, string>;
+    } catch {
+      dict = {};
+    }
+  }
+  return dict;
+}
+function saveDict() {
+  clearTimeout(dictTimer);
+  dictTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(dictFile()), { recursive: true });
+      fs.writeFileSync(dictFile(), JSON.stringify(dict));
+    } catch { /* next time */ }
+  }, 500);
+}
+
+/**
+ * English to Portuguese, using the phrase dictionary first. Only new sentences
+ * are sent; they are saved when the translator answered (not the English fallback).
+ */
+export async function translate(texts: string[], strict = false): Promise<string[]> {
+  if (!texts.length) return texts;
+  const d = loadDict();
+  const missing = [...new Set(texts.filter((t) => t.trim() && d[t] === undefined))];
+  if (missing.length) {
+    let got: string[];
+    try {
+      got = await translateRemote(missing, true); // throws instead of giving English back
+    } catch (e) {
+      if (strict) throw e;
+      return texts.map((t) => d[t] ?? t); // not saved: asked again next time
+    }
+    missing.forEach((t, i) => { if (got[i]) d[t] = got[i]; });
+    saveDict();
+  }
+  return texts.map((t) => d[t] ?? t);
+}
 const ACT_LEVEL: Record<string, number> = { "1": 1, "2": 15, "3": 28, "4": 40 };
 function levelFromName(name: string): number | undefined {
   const t = name.toLowerCase();
@@ -255,13 +315,17 @@ async function translateKeeping(texts: string[], names: string[]): Promise<strin
   const sorted = [...new Set(names)].filter((n) => n.length > 2).sort((a, b) => b.length - a.length);
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = sorted.length ? new RegExp(`\\b(${sorted.map(esc).join("|")})\\b`, "g") : null;
-  const masked = texts.map((t) => (re ? t.replace(re, (n) => `QX${sorted.indexOf(n)}Q`) : t));
+  // tokens numbered inside each sentence, so the same sentence always gives the same key
+  const own: string[][] = texts.map(() => []);
+  const masked = texts.map((t, i) =>
+    re ? t.replace(re, (n) => { let k = own[i].indexOf(n); if (k < 0) k = own[i].push(n) - 1; return `QX${k}Q`; }) : t,
+  );
   // small batches, strict: a failure is reported instead of saving English as Portuguese
   const out: string[] = [];
   for (let k = 0; k < masked.length; k += 15) out.push(...(await translate(masked.slice(k, k + 15), true)));
   return out.map((t, i) =>
     (t ?? texts[i])
-      .replace(/QX\s?(\d+)\s?Q/g, (_, d) => sorted[+d] ?? "")
+      .replace(/QX\s?(\d+)\s?Q/g, (_, d) => own[i][+d] ?? "")
       // game words the translator gets wrong
       .replace(/\bCLEARING\b/g, "LIMPAR GRUPOS").replace(/\bClearing\b/g, "Limpar grupos")
       .replace(/\bpacotes\b/gi, "grupos").replace(/\bpacote\b/gi, "grupo")
