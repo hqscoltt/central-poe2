@@ -935,6 +935,14 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
     }
   }
 
+  // which skill to level first: the build's main skills carry the most supports;
+  // ties keep the guide's order (it lists the main skill first)
+  const order = groups
+    .map((g, i) => ({ name: g.gems[0].name, sup: g.gems.length - 1, i }))
+    .sort((a, b) => b.sup - a.sup || a.i - b.i)
+    .map((x) => x.name);
+  const rank = new Map(order.map((n, i) => [n, i]));
+
   return (
     <div className="skills">
       <p className="hint small">
@@ -945,6 +953,17 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
           <>No PoE2 <b>cada skill é uma gema</b>: a gema de skill dá a habilidade (vai na sua barra) e as <b>gemas de suporte</b> entram nela e mudam como ela funciona. O nível da gema que você pode usar sobe junto com o seu.</>
         )}
       </p>
+
+      {order.length > 1 && (
+        <p className="hint small up-hint">
+          <Gem size={13} />{" "}
+          {en ? (
+            <>Got an <b>Uncut Skill Gem</b>? Level in this order: <b>{order.slice(0, 3).join(" → ")}</b>. At the Gemcutting screen, only gems showing “Level X › Level Y” can go up; the others are already at the top for your level.</>
+          ) : (
+            <>Caiu uma <b>Uncut Skill Gem</b>? Suba nesta ordem: <b>{order.slice(0, 3).join(" → ")}</b>. Na tela de Gemcutting, só sobem as gemas que mostram “Level X › Level Y”; as outras já estão no máximo para o seu nível.</>
+          )}
+        </p>
+      )}
 
       <h4 className="sk-title"><Sparkles size={14} /> {en ? "Skills" : "Skills (gemas de skill)"} <small>{groups.length}</small></h4>
       {groups.map((grp, i) => {
@@ -961,7 +980,23 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
                 <b className="tip-zone" {...hover(main.name)}>{main.name}</b> {newTag(main.name)}
                 <small className="tags">{mi?.tags.filter((t) => t !== "Support").slice(0, 4).map((t) => tagName(t, lang)).join(" · ")}</small>
               </span>
-              {cur && <span className="gem-lv">{en ? "gem lv" : "gema nv"} <b>{cur.lv}</b></span>}
+              {rank.get(main.name) !== undefined && rank.get(main.name)! < 3 && groups.length > 1 && (
+                <span className="up-rank" title={en ? "Order to level up with an Uncut Skill Gem: the build's main skills first" : "Ordem para subir com uma Uncut Skill Gem: as skills principais da build primeiro"}>
+                  {rank.get(main.name)! + 1}º {en ? "to level" : "a subir"}
+                </span>
+              )}
+              {cur && (tx?.levels.length ?? 0) > 1 && (
+                <span
+                  className="gem-lv"
+                  title={
+                    en
+                      ? `At level ${level} your character can use this gem up to level ${cur.lv}. If yours is lower, an Uncut Skill Gem of level ${cur.lv} raises it.${nxt ? ` Gem level ${nxt.lv} unlocks at character level ${nxt.req}.` : ""}`
+                      : `No nível ${level}, seu personagem pode usar esta gema até o nível ${cur.lv}. Se a sua estiver abaixo disso, uma Uncut Skill Gem nível ${cur.lv} sobe ela.${nxt ? ` A gema nível ${nxt.lv} libera no nível ${nxt.req} do personagem.` : ""}`
+                  }
+                >
+                  {en ? "usable up to lv" : "pode usar até nv"} <b>{cur.lv}</b>
+                </span>
+              )}
               <ChevronDown size={15} className="chev" />
             </button>
             {tx ? (tx.desc ? <p className="skill-desc">{tx.desc}</p> : <p className="skill-desc dim">{en ? "The wiki does not describe this skill yet (new in 1.0)." : "A wiki ainda não tem a descrição desta skill (nova da versão 1.0)."}</p>) : <p className="skill-desc dim">{info.none(main.name) ? (en ? "No description of this skill yet (new in 1.0)." : "Ainda não há descrição desta skill (nova da versão 1.0).") : en ? "Looking up what this skill does…" : "Buscando o que esta skill faz…"}</p>}
