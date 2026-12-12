@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import {
   Bell,
@@ -100,12 +101,15 @@ export function NotificationBell() {
   // what was new when the panel opened keeps its mark until it closes
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const ref = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [left, setLeft] = useState(260);
   const unread = state.items.filter((n) => !n.read).length + (state.update.state === "ready" ? 1 : 0);
 
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (ref.current && !ref.current.contains(t) && !popRef.current?.contains(t)) setOpen(false);
     };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
@@ -113,6 +117,9 @@ export function NotificationBell() {
 
   const toggle = () => {
     if (!open) {
+      // right next to the side menu as it is now (open or just the icon rail)
+      const side = ref.current?.closest(".sidebar");
+      setLeft((side?.classList.contains("expanded") ? 252 : 68) + 8);
       setFresh(new Set(state.items.filter((n) => !n.read).map((n) => n.id)));
       bridge.markAllRead();
     }
@@ -131,8 +138,9 @@ export function NotificationBell() {
           <small>{unread ? `${unread} nova${unread > 1 ? "s" : ""}` : "Nada novo"}</small>
         </span>
       </button>
-      {open && (
-        <div className="bell-pop">
+      {/* drawn on the page body: the side menu clips anything outside its edge */}
+      {open && createPortal(
+        <div className="bell-pop" ref={popRef} style={{ left }}>
           <header>
             <b>Notificações</b>
             <button className="icon-btn" title="Fechar" onClick={toggle}><X size={15} /></button>
@@ -158,7 +166,8 @@ export function NotificationBell() {
               </button>
             )}
           </footer>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

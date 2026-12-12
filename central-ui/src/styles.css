@@ -304,7 +304,7 @@ body.dv-busy .drag-shield { display: block; }
   font: 700 10px/16px "Segoe UI"; text-align: center; color: #1b1209; background: var(--gold); box-shadow: 0 0 0 2px #15110d;
 }
 .bell-pop {
-  position: fixed; top: 12px; left: calc(var(--side) + 8px); width: min(380px, calc(100vw - var(--side) - 24px)); max-height: calc(100vh - 24px);
+  position: fixed; top: 12px; left: 260px; width: min(380px, calc(100vw - 300px)); max-height: calc(100vh - 24px);
   display: flex; flex-direction: column; z-index: 1000; background: var(--stone2); border: 1px solid var(--edge);
   box-shadow: 0 16px 48px rgba(0, 0, 0, .75);
 }
