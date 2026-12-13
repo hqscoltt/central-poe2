@@ -849,3 +849,15 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .attr-tag { font-style: normal; font-size: 10px; font-weight: 700; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: rgba(0,0,0,.35); }
 .attr-tag.str, .attr-need-line.str { color: #e0614a; } .attr-tag.dex, .attr-need-line.dex { color: #6fcf6a; } .attr-tag.int, .attr-need-line.int { color: #6aa8ef; }
 .attr-need-line { display: block; font-size: 11px; }
+
+/* gems the character already has (read from the account) */
+.acct-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#9fd39a;margin:2px 0 8px}
+.acct-line.dim{color:var(--muted,#9a8f7d)}
+.acct-line .btn{margin-left:4px}
+.own-tag{font-size:11px;padding:2px 8px;border-radius:10px;background:rgba(90,170,90,.18);color:#9fd39a;border:1px solid rgba(90,170,90,.35);white-space:nowrap}
+.own-tag.max{background:rgba(90,170,90,.1);color:#7fb57a}
+.own-tag.no{background:rgba(200,90,70,.12);color:#e0a090;border-color:rgba(200,90,70,.3)}
+.skill.owned{border-color:rgba(90,170,90,.3)}
+.gem.owned{border-color:rgba(90,170,90,.55)!important}
+.gem.missing{opacity:.75;border-style:dashed!important}
+.own-check{color:#8fd48a;font-size:12px;margin-right:2px}

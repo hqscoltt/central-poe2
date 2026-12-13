@@ -952,6 +952,15 @@ const ATTR_SHORT = { pt: { str: "For", dex: "Des", int: "Int" }, en: { str: "Str
  * Skills first (the gems that give a skill for the skill bar), then the support
  * gems on their own, each saying which skill it goes into.
  */
+/** "5 min ago" */
+function ago(t: number, en: boolean) {
+  const m = Math.round((Date.now() - t) / 60_000);
+  if (m < 1) return en ? "just now" : "agora";
+  if (m < 60) return en ? `${m} min ago` : `há ${m} min`;
+  const h = Math.round(m / 60);
+  return en ? `${h} h ago` : `há ${h} h`;
+}
+
 export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: BuildStage; level: number }) {
   const [lang] = useLang();
   const en = lang === "en";
@@ -990,10 +999,32 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
 
   // which skill to level first: the build's main skills carry the most supports;
   // ties keep the guide's order (it lists the main skill first)
+  // the gems the character has, read from the account (Ler da conta)
+  const [acct, setAcct] = useStored<{ char: string; at: number; gems: AccountGem[] } | null>("acctGems", null);
+  const [reading, setReading] = useState(false);
+  const reread = async () => {
+    if (!acct || reading) return;
+    setReading(true);
+    const r = await bridge.accountChar(acct.char);
+    setReading(false);
+    if (r.ok) setAcct({ char: acct.char, at: Date.now(), gems: r.data.gems });
+  };
+  useEffect(() => {
+    if (acct && Date.now() - acct.at > 5 * 60_000) void reread();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const low = (s: string) => s.toLowerCase();
+  const hasSkill = (n: string) => acct?.gems.find((g) => !g.support && low(g.name) === low(n));
+  const hasSup = (sup: string, skill: string) => acct?.gems.some((g) => g.support && low(g.name) === low(sup) && (!g.in || low(g.in) === low(skill)));
+  const maxLv = (n: string) => { const m = info(n); return m ? gemLevels(gemText(m, lang).levels, level).cur?.lv : undefined; };
+  /** already at the best level for now: an Uncut does nothing to it */
+  const maxed = (n: string) => { const h = hasSkill(n), m = maxLv(n); return !!h?.level && !!m && h.level >= m; };
+
   const order = groups
     .map((g, i) => ({ name: g.gems[0].name, sup: g.gems.length - 1, i }))
     .sort((a, b) => b.sup - a.sup || a.i - b.i)
-    .map((x) => x.name);
+    .map((x) => x.name)
+    .filter((n) => !maxed(n));
   const rank = new Map(order.map((n, i) => [n, i]));
 
   return (
@@ -1055,20 +1086,37 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
       )}
 
       <h4 className="sk-title"><Sparkles size={14} /> {en ? "Skills" : "Skills (gemas de skill)"} <small>{groups.length}</small></h4>
+      {acct ? (
+        <p className="acct-line">
+          <CheckCircle2 size={13} />
+          {en ? <>Marked with ✓ what <b>{acct.char}</b> already has equipped (read from the account {ago(acct.at, en)}).</> : <>Marcado com ✓ o que <b>{acct.char}</b> já tem equipado (lido da conta {ago(acct.at, en)}).</>}
+          <button className="btn ghost small" disabled={reading} onClick={reread}>{reading ? (en ? "Reading…" : "Lendo…") : en ? "Read again" : "Ler de novo"}</button>
+        </p>
+      ) : (
+        <p className="acct-line dim"><Info size={13} /> {en ? "Tip: “Read from account” marks with ✓ the gems you already have equipped." : "Dica: “Ler da conta” marca com ✓ as gemas que você já tem equipadas."}</p>
+      )}
       {groups.map((grp, i) => {
         const main = grp.gems[0];
         const mi = info(main.name);
         const tx = mi ? gemText(mi, lang) : undefined;
         const { cur, nxt } = gemLevels(tx?.levels ?? [], level);
         const isOpen = open === main.name;
+        const have = hasSkill(main.name);
         return (
-          <div key={i} className={"skill" + (isOpen ? " open" : "")}>
+          <div key={i} className={"skill" + (isOpen ? " open" : "") + (have ? " owned" : "")}>
             <button className="skill-head" onClick={() => setOpen(isOpen ? null : main.name)}>
               <span className="tip-zone" {...hover(main.name)}><GemPic src={mi?.icon ?? main.icon} alt={main.name} /></span>
               <span className="skill-name">
                 <b className="tip-zone" {...hover(main.name)}>{main.name}</b> {newTag(main.name)}
                 <small className="tags">{mi?.tags.filter((t) => t !== "Support").slice(0, 4).map((t) => tagName(t, lang)).join(" · ")}</small>
               </span>
+              {acct && (have ? (
+                <span className={"own-tag" + (maxed(main.name) ? " max" : "")} title={maxed(main.name) ? (en ? "Equipped and already at the best level for now: an Uncut does nothing to it" : "Equipada e já no nível máximo por enquanto: uma Uncut não sobe ela") : (en ? "Equipped; an Uncut Skill Gem can raise it" : "Equipada; uma Uncut Skill Gem pode subir ela")}>
+                  ✓ {en ? "equipped" : "equipada"}{have.level ? ` · ${en ? "lv" : "nv"} ${have.level}` : ""}{maxed(main.name) ? (en ? " (max)" : " (máx.)") : ""}
+                </span>
+              ) : (
+                <span className="own-tag no">{en ? "not equipped" : "não equipada"}</span>
+              ))}
               {rank.get(main.name) !== undefined && rank.get(main.name)! < 3 && groups.length > 1 && (
                 <span className="up-rank" title={en ? "Order to level up with an Uncut Skill Gem: the build's main skills first" : "Ordem para subir com uma Uncut Skill Gem: as skills principais da build primeiro"}>
                   {en ? `#${rank.get(main.name)! + 1} to level` : `${rank.get(main.name)! + 1}º a subir`}
@@ -1099,7 +1147,8 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
               <div className="supports">
                 <small>{en ? "Supports:" : "Suportes:"}</small>
                 {grp.gems.slice(1).map((s, j) => (
-                  <span key={j} className={"gem" + (isNew(s.name) ? " new" : "")} {...hover(s.name)}>
+                  <span key={j} className={"gem" + (isNew(s.name) ? " new" : "") + (acct ? (hasSup(s.name, main.name) ? " owned" : " missing") : "")} {...hover(s.name)}>
+                    {acct && hasSup(s.name, main.name) && <b className="own-check">✓</b>}
                     <GemPic small src={info(s.name)?.icon ?? s.icon} alt={s.name} />
                     {s.name}
                     {info(s.name)?.req && <i className={"attr-tag " + info(s.name)!.req!.attr}>+{info(s.name)!.req!.n} {ATTR_SHORT[lang][info(s.name)!.req!.attr]}</i>}
@@ -1345,6 +1394,8 @@ function AccountModal({ st, setSt, charName, stage, onClose }: {
   const [chars, setChars] = useState<AccountChar[]>([]);
   const [pick, setPick] = useState<string>();
   const [data, setData] = useState<{ items: BuildItem[]; gems: AccountGem[] }>();
+  const [, setAcct] = useStored<{ char: string; at: number; gems: AccountGem[] } | null>("acctGems", null);
+  useEffect(() => { if (data && pick) setAcct({ char: pick, at: Date.now(), gems: data.gems }); }, [data, pick, setAcct]);
 
   useEffect(() => {
     if (!st?.linked) return;

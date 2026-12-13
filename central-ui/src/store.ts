@@ -134,7 +134,7 @@ export interface GemInfo { name: string; support: boolean; tags: string[]; desc:
 export interface GameChar { name: string; cls: string; level: number; at: number }
 export interface AccountStatus { linked: boolean; name?: string }
 export interface AccountChar { name: string; cls: string; level: number; league?: string; current?: boolean }
-export interface AccountGem { name: string; icon?: string; level?: number; support: boolean }
+export interface AccountGem { name: string; icon?: string; level?: number; support: boolean; /** for a support: the skill it is socketed in */ in?: string }
 
 /** [id, x, y, kind, name, stats, ascendancy, icon]: kind s start, k keystone, n notable, j jewel, a attribute, o normal */
 export type TreeNode = [number, number, number, string, string, string[], string | null, number];

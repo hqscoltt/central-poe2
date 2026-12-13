@@ -14,7 +14,7 @@ const ses = () => session.fromPartition(PART);
 export interface AccountItem {
   slot: string; rarity: string; name: string; base: string; levelReq?: number; mods: string[]; icon?: string;
 }
-export interface AccountGem { name: string; icon?: string; level?: number; support: boolean }
+export interface AccountGem { name: string; icon?: string; level?: number; support: boolean; in?: string }
 export interface AccountChar { name: string; cls: string; level: number; league?: string; current?: boolean }
 
 async function hasSession() {
@@ -129,13 +129,13 @@ export async function accountCharacter(name: string): Promise<{ items: AccountIt
   const items: AccountItem[] = [];
   const gems: AccountGem[] = [];
   const seenGem = new Set<string>();
-  const addGem = (g: RawItem) => {
+  const addGem = (g: RawItem, into?: string) => {
     const n = clean(g.baseType ?? g.typeLine ?? g.name);
     if (!n) return;
-    const key = n + "|" + (g.inventoryId ?? "");
+    const key = n + "|" + (g.inventoryId ?? "") + "|" + (into ?? "");
     if (seenGem.has(key)) return;
     seenGem.add(key);
-    gems.push({ name: n, icon: g.icon, level: num(g.properties, "Level"), support: !!g.support || /support/i.test(n) });
+    gems.push({ name: n, icon: g.icon, level: num(g.properties, "Level"), support: !!g.support || /support/i.test(n), ...(into ? { in: into } : {}) });
   };
   for (const it of r.items ?? []) {
     for (const s of it.socketedItems ?? []) if (s.frameType === 4) addGem(s);
@@ -159,7 +159,8 @@ export async function accountCharacter(name: string): Promise<{ items: AccountIt
   }
   for (const g of [...(r.skills ?? []), ...(r.character?.skills ?? [])]) {
     addGem(g);
-    for (const s of g.socketedItems ?? []) addGem({ ...s, support: true });
+    const into = clean(g.baseType ?? g.typeLine ?? g.name);
+    for (const s of g.socketedItems ?? []) addGem({ ...s, support: true }, into);
   }
   return { items, gems };
 }
