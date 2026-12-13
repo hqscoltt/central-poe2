@@ -132,7 +132,7 @@ export interface GemInfo { name: string; support: boolean; tags: string[]; desc:
   /** support gems: attribute asked while socketed (they add up). null: not known */
   req?: { attr: "str" | "dex" | "int"; n: number } | null }
 export interface GameChar { name: string; cls: string; level: number; at: number }
-export interface AccountStatus { linked: boolean; name?: string; /** the site stopped accepting the saved sign in */ expired?: boolean }
+export interface AccountStatus { linked: boolean; name?: string; /** the site stopped accepting the saved sign in */ expired?: boolean; /** signed in, but the site did not hand out the characters */ refused?: boolean }
 export interface AccountChar { name: string; cls: string; level: number; league?: string; current?: boolean }
 export interface AccountGem { name: string; icon?: string; level?: number; support: boolean; /** for a support: the skill it is socketed in */ in?: string }
 

@@ -34,25 +34,33 @@ async function get<T>(pathAndQuery: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function accountStatus(): Promise<{ linked: boolean; name?: string; expired?: boolean }> {
-  if (!(await hasSession())) return { linked: false };
+type Status = { linked: boolean; name?: string; expired?: boolean; refused?: boolean };
+
+/** true: the site reads this account's characters with the saved session */
+async function sessionWorks() {
   try {
-    const r = await get<{ accountName?: string }>("/character-window/get-account-name?realm=poe2").catch(() => ({ accountName: undefined }));
-    // the account name page may fail on its own: the character list says if the session still works
-    if (!r.accountName) await get("/character-window/get-characters?realm=poe2");
-    return { linked: true, name: r.accountName };
+    await get("/character-window/get-characters?realm=poe2");
+    return true;
   } catch (e) {
-    // the site no longer accepts the saved session: drop it, so signing in again starts clean
-    if (/expirada/.test((e as Error).message)) {
-      await ses().cookies.remove(SITE, "POESESSID").catch(() => undefined);
-      return { linked: false, expired: true };
-    }
-    return { linked: true };
+    if (/expirada/.test((e as Error).message)) return false;
+    throw e;
   }
 }
 
-/** Opens the official login page; resolves when the site gave a session (or the window was closed). */
-export function accountLogin(parent?: BrowserWindow): Promise<{ linked: boolean; name?: string; expired?: boolean }> {
+export async function accountStatus(): Promise<Status> {
+  if (!(await hasSession())) return { linked: false };
+  try {
+    // the site gives a session cookie to visitors too: only a working character list means signed in
+    if (!(await sessionWorks())) return { linked: false, expired: true };
+    const r = await get<{ accountName?: string }>("/character-window/get-account-name?realm=poe2").catch(() => ({ accountName: undefined }));
+    return { linked: true, name: r.accountName };
+  } catch {
+    return { linked: true }; // the site is busy or offline: keep the session
+  }
+}
+
+/** Opens the official login page; resolves when the site reads the characters (or the window was closed). */
+export function accountLogin(parent?: BrowserWindow): Promise<Status> {
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       parent,
@@ -64,6 +72,8 @@ export function accountLogin(parent?: BrowserWindow): Promise<{ linked: boolean;
       webPreferences: { partition: PART, contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     let done = false;
+    let leftLogin = false;
+    let checking = false;
     const finish = async () => {
       if (done) return;
       done = true;
@@ -71,18 +81,23 @@ export function accountLogin(parent?: BrowserWindow): Promise<{ linked: boolean;
       if (!win.isDestroyed()) win.close();
       resolve(await accountStatus());
     };
-    // the site sets POESESSID only after a real sign in, but it may also set it before:
-    // wait until the page leaves /login
+    // the page may leave /login before the person signs in (redirects, checks):
+    // finish only when the site really reads the characters
     const timer = setInterval(async () => {
-      if (win.isDestroyed()) return;
+      if (win.isDestroyed() || checking) return;
       const url = win.webContents.getURL();
-      if ((await hasSession()) && url.startsWith(SITE) && !/\/login/i.test(url)) finish();
-    }, 1000);
-    win.on("closed", () => {
+      if (url.startsWith(SITE) && !/\/login/i.test(url)) leftLogin = true;
+      if (!(await hasSession())) return;
+      checking = true;
+      const ok = await sessionWorks().catch(() => false);
+      checking = false;
+      if (ok) finish();
+    }, 2000);    win.on("closed", () => {
       if (!done) {
         done = true;
         clearInterval(timer);
-        accountStatus().then(resolve);
+        // signed in on the site, but it does not hand out the characters: say so
+        accountStatus().then((s) => resolve(!s.linked && leftLogin && s.expired ? { linked: false, refused: true } : s));
       }
     });
     // links that open new windows stay in this one

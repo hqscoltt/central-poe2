@@ -1420,7 +1420,8 @@ function AccountModal({ st, setSt, charName, stage, onClose }: {
     setBusy(false);
     if (r.ok) {
       setSt(r.data);
-      if (!r.data.linked) setErr("Não entrou na conta (a janela foi fechada antes).");
+      if (r.data.refused) setErr("Você entrou no site, mas ele não liberou a lista de personagens. Me avise (com um print) para eu ver o que mudou no site.");
+      else if (!r.data.linked) setErr("Não entrou na conta (a janela foi fechada antes de terminar o login).");
     } else setErr(r.error);
   };
   const logout = async () => {
@@ -1439,7 +1440,7 @@ function AccountModal({ st, setSt, charName, stage, onClose }: {
       <div className="account">
         {!st?.linked ? (
           <>
-            {st?.expired && <p className="err"><XCircle size={14} /> O site encerrou a sua sessão (isso acontece depois de um tempo). Entre de novo abaixo; o resto continua igual.</p>}
+            {st?.expired && !err && <p className="err"><XCircle size={14} /> A sessão do site não está ativa (ela vence depois de um tempo). Entre de novo abaixo.</p>}
             <div className="verdict warn"><AlertTriangle size={16} /> <b>Leia antes de entrar</b></div>
             <ul className="account-warn">
               <li><b>O que faz:</b> lê do site oficial os seus personagens, os itens que estão equipados e as gemas, para comparar com a build.</li>
