@@ -34,18 +34,25 @@ async function get<T>(pathAndQuery: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function accountStatus(): Promise<{ linked: boolean; name?: string }> {
+export async function accountStatus(): Promise<{ linked: boolean; name?: string; expired?: boolean }> {
   if (!(await hasSession())) return { linked: false };
   try {
-    const r = await get<{ accountName?: string }>("/character-window/get-account-name?realm=poe2");
+    const r = await get<{ accountName?: string }>("/character-window/get-account-name?realm=poe2").catch(() => ({ accountName: undefined }));
+    // the account name page may fail on its own: the character list says if the session still works
+    if (!r.accountName) await get("/character-window/get-characters?realm=poe2");
     return { linked: true, name: r.accountName };
-  } catch {
+  } catch (e) {
+    // the site no longer accepts the saved session: drop it, so signing in again starts clean
+    if (/expirada/.test((e as Error).message)) {
+      await ses().cookies.remove(SITE, "POESESSID").catch(() => undefined);
+      return { linked: false, expired: true };
+    }
     return { linked: true };
   }
 }
 
 /** Opens the official login page; resolves when the site gave a session (or the window was closed). */
-export function accountLogin(parent?: BrowserWindow): Promise<{ linked: boolean; name?: string }> {
+export function accountLogin(parent?: BrowserWindow): Promise<{ linked: boolean; name?: string; expired?: boolean }> {
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       parent,
@@ -83,7 +90,8 @@ export function accountLogin(parent?: BrowserWindow): Promise<{ linked: boolean;
       if (url.startsWith(SITE)) win.loadURL(url);
       return { action: "deny" };
     });
-    win.loadURL(`${SITE}/login`);
+    // an old session the site no longer accepts would look like a finished sign in: start clean
+    ses().cookies.remove(SITE, "POESESSID").catch(() => undefined).finally(() => win.loadURL(`${SITE}/login`));
   });
 }
 

@@ -1400,7 +1400,7 @@ function AccountModal({ st, setSt, charName, stage, onClose }: {
   useEffect(() => {
     if (!st?.linked) return;
     bridge.accountChars().then((r) => {
-      if (!r.ok) return setErr(r.error);
+      if (!r.ok) return /expirada/.test(r.error) ? setSt({ linked: false, expired: true }) : setErr(r.error);
       setChars(r.data);
       const want = r.data.find((c) => c.name === charName) ?? r.data.find((c) => c.current) ?? r.data[0];
       setPick(want?.name);
@@ -1410,7 +1410,7 @@ function AccountModal({ st, setSt, charName, stage, onClose }: {
     if (!pick) return;
     setData(undefined);
     setErr(undefined);
-    bridge.accountChar(pick).then((r) => (r.ok ? setData(r.data) : setErr(r.error)));
+    bridge.accountChar(pick).then((r) => (r.ok ? setData(r.data) : /expirada/.test(r.error) ? setSt({ linked: false, expired: true }) : setErr(r.error)));
   }, [pick]);
 
   const login = async () => {
@@ -1439,6 +1439,7 @@ function AccountModal({ st, setSt, charName, stage, onClose }: {
       <div className="account">
         {!st?.linked ? (
           <>
+            {st?.expired && <p className="err"><XCircle size={14} /> O site encerrou a sua sessão (isso acontece depois de um tempo). Entre de novo abaixo; o resto continua igual.</p>}
             <div className="verdict warn"><AlertTriangle size={16} /> <b>Leia antes de entrar</b></div>
             <ul className="account-warn">
               <li><b>O que faz:</b> lê do site oficial os seus personagens, os itens que estão equipados e as gemas, para comparar com a build.</li>
