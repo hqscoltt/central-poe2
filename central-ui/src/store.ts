@@ -213,7 +213,9 @@ export interface BuildItem {
   /** the base's own line (rings, amulets, belts...) */
   implicit?: string[];
 }
-export interface BuildStage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[]; passives?: number[] }
+export interface BuildStage { title: string; minLevel?: number; guessed?: boolean; groups: GemGroup[]; items: BuildItem[]; passives?: number[];
+  /** "+5 to any Attribute" points: what the guide picks (0 Strength, 1 Dexterity, 2 Intelligence) */
+  attrs?: Record<number, number> }
 
 const offline = <T,>(): Promise<Result<T>> =>
   Promise.resolve({ ok: false, error: "disponível só no programa instalado" });

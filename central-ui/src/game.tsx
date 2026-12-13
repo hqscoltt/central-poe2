@@ -69,7 +69,7 @@ export function useBuild(classId: string) {
     [classId, setBuild],
   );
   // auto builds saved before the rotations existed are fetched again
-  const stale = !!build?.auto && (build.rotations === undefined || !!build.stages?.[0]?.items?.length && build.stages[0].items[0].implicit === undefined || !!build.rotEnglish || !!build.partial || (!!build.rotations[0] && build.rotations[0].title === build.rotations[0].titleEn));
+  const stale = !!build?.auto && (build.rotations === undefined || !!build.stages?.[0]?.items?.length && build.stages[0].items[0].implicit === undefined || !!build.rotEnglish || !!build.partial || !!build.stages?.some((s) => s.passives?.length && !s.attrs) || (!!build.rotations[0] && build.rotations[0].title === build.rotations[0].titleEn));
   const needs = !build || (build.auto && build.classId !== classId);
   useEffect(() => {
     if (!stale || needs) return;
@@ -555,9 +555,15 @@ function treeForClass(t: PassiveTree, cls?: string, asc?: string): { tree: Passi
   return { tree: { ...t, nodes }, alias };
 }
 
+const ATTR_PICK: [string, string, string][] = [
+  ["Strength", "+5 to Strength", "Força"],
+  ["Dexterity", "+5 to Dexterity", "Destreza"],
+  ["Intelligence", "+5 to Intelligence", "Inteligência"],
+];
+
 export function TreeModal({
-  cls, ascendancy, path: rawPath = [], level, onClose,
-}: { cls?: ClassInfo; ascendancy?: string; path?: number[]; level?: number; onClose: () => void }) {
+  cls, ascendancy, path: rawPath = [], attrs, level, onClose,
+}: { cls?: ClassInfo; ascendancy?: string; path?: number[]; attrs?: Record<number, number>; level?: number; onClose: () => void }) {
   const [base, setBase] = useState<PassiveTree>();
   const [err, setErr] = useState<string>();
   const [hover, setHover] = useState<{ n: TreeNode; x: number; y: number } | null>(null);
@@ -565,7 +571,18 @@ export function TreeModal({
   useEffect(() => {
     loadTree().then(setBase, (e: Error) => setErr(e.message));
   }, []);
-  const { tree, alias } = useMemo(() => (base ? treeForClass(base, cls?.name, ascendancy) : { tree: undefined, alias: new Map<number, number>() }), [base, cls, ascendancy]);
+  const { tree, alias } = useMemo(() => {
+    if (!base) return { tree: undefined, alias: new Map<number, number>() };
+    const r = treeForClass(base, cls?.name, ascendancy);
+    if (!attrs || !Object.keys(attrs).length) return r;
+    // "+5 to any Attribute": say which one the guide picks
+    const nodes = r.tree.nodes.map((n): TreeNode => {
+      const a = attrs[n[0]];
+      if (a === undefined || !ATTR_PICK[a]) return n;
+      return [n[0], n[1], n[2], n[3], `Attribute → ${ATTR_PICK[a][0]} (${ATTR_PICK[a][2]})`, [`${ATTR_PICK[a][1]}`, "Select One: escolha esta opção no jogo"], n[6], n[7]];
+    });
+    return { tree: { ...r.tree, nodes }, alias: r.alias };
+  }, [base, cls, ascendancy, attrs]);
   // a guide may name the class's own node id: point it at the node on the tree
   // points of an older tree that the game removed are skipped, so the count of points stays right
   const path = useMemo(() => {

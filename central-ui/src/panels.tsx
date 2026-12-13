@@ -108,7 +108,7 @@ export function HomePanel() {
       )}
       {media === "trailer" && <TrailerModal cls={cls} onClose={() => setMedia(null)} />}
       {media === "tree" && (
-        <TreeModal cls={cls} ascendancy={usable?.ascendancy ?? asc?.name} path={stage?.passives ?? []} level={level} onClose={() => setMedia(null)} />
+        <TreeModal cls={cls} ascendancy={usable?.ascendancy ?? asc?.name} path={stage?.passives ?? []} attrs={stage?.attrs} level={level} onClose={() => setMedia(null)} />
       )}
       <div className="cards">
         <section className="card framed">

@@ -41,7 +41,9 @@ export interface PlanItem {
   /** the base's own line (rings, amulets, belts...) */
   implicit?: string[];
 }
-export interface PlanStage { title: string; minLevel?: number; guessed?: boolean; groups: { label: string; gems: PlanGem[] }[]; items: PlanItem[]; passives?: number[] }
+export interface PlanStage { title: string; minLevel?: number; guessed?: boolean; groups: { label: string; gems: PlanGem[] }[]; items: PlanItem[]; passives?: number[];
+  /** "+5 to any Attribute" points: what the guide picks (0 Strength, 1 Dexterity, 2 Intelligence) */
+  attrs?: Record<number, number> }
 export interface RotStep { n: number; name: string; phase: string; branch?: string; branchEn?: string; note: string; noteEn: string; tips: string[]; tipsEn: string[] }
 export interface Rotation { title: string; titleEn: string; fromLevel: number; steps: RotStep[] }
 export interface RotIntro { fromLevel: number; title: string; titleEn: string; text: string[]; textEn: string[] }
@@ -317,7 +319,7 @@ interface MxProfile {
   name: string; class?: string; ascendancy?: string; level?: number;
   buildMetadata?: { minLevel?: number };
   equipment: { variants: { name: string; items: Record<string, number>; slotMetadata?: Record<string, { notes?: { root?: unknown } }>; buildMetadata?: { minLevel?: number } }[] };
-  passives?: { variants: { name: string; history?: (number | { id?: number; add?: number[]; remove?: number[] })[]; buildMetadata?: { minLevel?: number } }[] };
+  passives?: { variants: { name: string; history?: (number | { id?: number; add?: number[]; remove?: number[] })[]; attributes?: Record<string, number>; buildMetadata?: { minLevel?: number } }[] };
   skills: { steps?: { name: string; skills: { gems: { id: string; level?: number }[] }[]; buildMetadata?: { minLevel?: number } }[] };
   /** rotations kept in the build itself */
   skillRotations?: { name?: string; groups?: { gems?: { id: string }[]; text?: string }[] }[];
@@ -781,8 +783,10 @@ async function buildPlan(classId: string, only?: string[]): Promise<ClassPlan> {
         }
       }
       const passives = order;
+      const attrs: Record<number, number> = {};
+      for (const [k, v] of Object.entries(pv?.v.attributes ?? {})) if (v === 0 || v === 1 || v === 2) attrs[+k] = v;
       const title = data.profiles.length > 1 && steps.length > 1 ? `${pr.name} · ${st.name}` : st.name;
-      own.push({ title, minLevel: min, guessed: min === undefined, groups, items, passives });
+      own.push({ title, minLevel: min, guessed: min === undefined, groups, items, passives, attrs });
     }
     // numbered steps ("1. Spark", "2. Add Frost Bomb"): the guide's order
     const num = (s: PlanStage) => +(s.title.match(/(?:^|· )(\d{1,2})\.\s/)?.[1] ?? NaN);
@@ -936,7 +940,7 @@ export async function classPlan(classId: string, force = false): Promise<ClassPl
     /* none */
   }
   const complete = (p: ClassPlan) =>
-    !!p.rotations && !p.partial && p.stages?.[0]?.items?.[0]?.implicit !== undefined && !p.rotEnglish &&
+    !!p.rotations && !p.partial && p.stages?.[0]?.items?.[0]?.implicit !== undefined && !p.rotEnglish && p.stages.every((s) => !s.passives?.length || s.attrs) &&
     (!p.rotations.length || p.rotations[0].title !== p.rotations[0].titleEn);
   if (cached && !force && complete(cached) && Date.now() - cached.fetched < 24 * 3600_000) return cached;
   try {

@@ -166,7 +166,7 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
         !loading && <p className="hint">Sem build ainda. Use “Trocar build” para importar uma, ou aguarde a Central buscar a recomendada.</p>
       )}
       {showTree && (
-        <TreeModal cls={cls} ascendancy={build?.ascendancy} path={st?.passives ?? []} level={level} onClose={() => setShowTree(false)} />
+        <TreeModal cls={cls} ascendancy={build?.ascendancy} path={st?.passives ?? []} attrs={st?.attrs} level={level} onClose={() => setShowTree(false)} />
       )}
     </div>
   );
@@ -434,7 +434,7 @@ function BuildPlan({ build, openUrl }: { build: ImportedBuild; openUrl: (t: stri
         <h3><Gem size={15} /> Gemas · {st.title}</h3>
         <GemList stage={st} prev={prev} level={level} />
       </section>
-      {showTree && <TreeModal cls={cls} ascendancy={build.ascendancy} path={st.passives ?? []} level={level} onClose={() => setShowTree(false)} />}
+      {showTree && <TreeModal cls={cls} ascendancy={build.ascendancy} path={st.passives ?? []} attrs={st.attrs} level={level} onClose={() => setShowTree(false)} />}
     </>
   );
 }
