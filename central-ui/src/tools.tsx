@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   BookOpen,
@@ -366,6 +367,22 @@ const MAP_PARTS: Record<string, [string[], string[]]> = {
   "The Hunting Grounds": [["Área", "Chefe"], ["Area", "Boss"]],
 };
 
+/** The map over the whole window; a click or Esc closes it */
+function MapLightbox({ src, alt, en, onClose }: { src: string; alt: string; en: boolean; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [onClose]);
+  return createPortal(
+    <div className="camp-lightbox" onClick={onClose} title={en ? "Click or Esc to close" : "Clique ou Esc para fechar"}>
+      <img src={src} alt={alt} />
+      <span>{en ? "Click or Esc to close" : "Clique ou Esc para fechar"}</span>
+    </div>,
+    document.body,
+  );
+}
+
 /** The map picture(s) of the area, by the Campaign Codex community (Mobalytics) */
 function ZoneMap({ z, en, openUrl }: { z: Zone; en: boolean; openUrl: (t: string, u: string) => void }) {
   const pics = ZONE_MAPS[z.name] ?? [];
@@ -382,7 +399,8 @@ function ZoneMap({ z, en, openUrl }: { z: Zone; en: boolean; openUrl: (t: string
           <button key={k} className={"chip" + (k === n ? " on" : "")} onClick={() => setN(k)}>{MAP_PARTS[z.name]?.[en ? 1 : 0][k] ?? `${en ? "Version" : "Versão"} ${k + 1}`}</button>
         ))}
       </p>
-      <img key={src} className={"camp-map-img" + (big ? " big" : "")} src={src} alt={z.name} title={en ? "Click to enlarge" : "Clique para ampliar"} onClick={() => setBig(!big)} />
+      <img key={src} className="camp-map-img" src={src} alt={z.name} title={en ? "Click to enlarge" : "Clique para ampliar"} onClick={() => setBig(true)} />
+      {big && <MapLightbox src={src} alt={z.name} en={en} onClose={() => setBig(false)} />}
       <small className="dim">
         {en ? "Map by the Campaign Codex community, on Mobalytics. The area changes a little every time: it may be mirrored." : "Mapa da comunidade Campaign Codex, no Mobalytics. A área muda um pouco a cada vez: pode vir espelhada."}{" "}
         <button className="link" onClick={() => LAYOUT_URL[z.act] && openUrl(en ? `Map: Act ${z.act}` : `Mapa: Ato ${z.act}`, LAYOUT_URL[z.act])}>{en ? "See the guide" : "Ver o guia"}</button>
