@@ -4,7 +4,7 @@ import { AlertTriangle, ChevronDown, Crosshair, Gem, Info, MapPinned, Minus, Net
 import { CLASSES, classTrailerEmbed, type ClassInfo } from "./data";
 import {
   bridge, useStored,
-  type AccountChar, type AccountGem, type AccountStatus, type BuildItem, type BuildStage, type GameChar, type GameState, type GemInfo, type ImportedBuild, type PassiveTree, type Rotation, type TreeNode,
+  type BuildItem, type BuildStage, type GameChar, type GameState, type GemInfo, type ImportedBuild, type PassiveTree, type Rotation, type TreeNode,
 } from "./store";
 
 /* ================================================================ shared state */
@@ -952,15 +952,6 @@ const ATTR_SHORT = { pt: { str: "For", dex: "Des", int: "Int" }, en: { str: "Str
  * Skills first (the gems that give a skill for the skill bar), then the support
  * gems on their own, each saying which skill it goes into.
  */
-/** "5 min ago" */
-function ago(t: number, en: boolean) {
-  const m = Math.round((Date.now() - t) / 60_000);
-  if (m < 1) return en ? "just now" : "agora";
-  if (m < 60) return en ? `${m} min ago` : `há ${m} min`;
-  const h = Math.round(m / 60);
-  return en ? `${h} h ago` : `há ${h} h`;
-}
-
 export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: BuildStage; level: number }) {
   const [lang] = useLang();
   const en = lang === "en";
@@ -999,32 +990,10 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
 
   // which skill to level first: the build's main skills carry the most supports;
   // ties keep the guide's order (it lists the main skill first)
-  // the gems the character has, read from the account (Ler da conta)
-  const [acct, setAcct] = useStored<{ char: string; at: number; gems: AccountGem[] } | null>("acctGems", null);
-  const [reading, setReading] = useState(false);
-  const reread = async () => {
-    if (!acct || reading) return;
-    setReading(true);
-    const r = await bridge.accountChar(acct.char);
-    setReading(false);
-    if (r.ok) setAcct({ char: acct.char, at: Date.now(), gems: r.data.gems });
-  };
-  useEffect(() => {
-    if (acct && Date.now() - acct.at > 5 * 60_000) void reread();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const low = (s: string) => s.toLowerCase();
-  const hasSkill = (n: string) => acct?.gems.find((g) => !g.support && low(g.name) === low(n));
-  const hasSup = (sup: string, skill: string) => acct?.gems.some((g) => g.support && low(g.name) === low(sup) && (!g.in || low(g.in) === low(skill)));
-  const maxLv = (n: string) => { const m = info(n); return m ? gemLevels(gemText(m, lang).levels, level).cur?.lv : undefined; };
-  /** already at the best level for now: an Uncut does nothing to it */
-  const maxed = (n: string) => { const h = hasSkill(n), m = maxLv(n); return !!h?.level && !!m && h.level >= m; };
-
   const order = groups
     .map((g, i) => ({ name: g.gems[0].name, sup: g.gems.length - 1, i }))
     .sort((a, b) => b.sup - a.sup || a.i - b.i)
-    .map((x) => x.name)
-    .filter((n) => !maxed(n));
+    .map((x) => x.name);
   const rank = new Map(order.map((n, i) => [n, i]));
 
   return (
@@ -1086,37 +1055,21 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
       )}
 
       <h4 className="sk-title"><Sparkles size={14} /> {en ? "Skills" : "Skills (gemas de skill)"} <small>{groups.length}</small></h4>
-      {acct ? (
-        <p className="acct-line">
-          <CheckCircle2 size={13} />
-          {en ? <>Marked with ✓ what <b>{acct.char}</b> already has equipped (read from the account {ago(acct.at, en)}).</> : <>Marcado com ✓ o que <b>{acct.char}</b> já tem equipado (lido da conta {ago(acct.at, en)}).</>}
-          <button className="btn ghost small" disabled={reading} onClick={reread}>{reading ? (en ? "Reading…" : "Lendo…") : en ? "Read again" : "Ler de novo"}</button>
-        </p>
-      ) : (
-        <p className="acct-line dim"><Info size={13} /> {en ? "Tip: “Read from account” marks with ✓ the gems you already have equipped." : "Dica: “Ler da conta” marca com ✓ as gemas que você já tem equipadas."}</p>
-      )}
+
       {groups.map((grp, i) => {
         const main = grp.gems[0];
         const mi = info(main.name);
         const tx = mi ? gemText(mi, lang) : undefined;
         const { cur, nxt } = gemLevels(tx?.levels ?? [], level);
         const isOpen = open === main.name;
-        const have = hasSkill(main.name);
         return (
-          <div key={i} className={"skill" + (isOpen ? " open" : "") + (have ? " owned" : "")}>
+          <div key={i} className={"skill" + (isOpen ? " open" : "")}>
             <button className="skill-head" onClick={() => setOpen(isOpen ? null : main.name)}>
               <span className="tip-zone" {...hover(main.name)}><GemPic src={mi?.icon ?? main.icon} alt={main.name} /></span>
               <span className="skill-name">
                 <b className="tip-zone" {...hover(main.name)}>{main.name}</b> {newTag(main.name)}
                 <small className="tags">{mi?.tags.filter((t) => t !== "Support").slice(0, 4).map((t) => tagName(t, lang)).join(" · ")}</small>
               </span>
-              {acct && (have ? (
-                <span className={"own-tag" + (maxed(main.name) ? " max" : "")} title={maxed(main.name) ? (en ? "Equipped and already at the best level for now: an Uncut does nothing to it" : "Equipada e já no nível máximo por enquanto: uma Uncut não sobe ela") : (en ? "Equipped; an Uncut Skill Gem can raise it" : "Equipada; uma Uncut Skill Gem pode subir ela")}>
-                  ✓ {en ? "equipped" : "equipada"}{have.level ? ` · ${en ? "lv" : "nv"} ${have.level}` : ""}{maxed(main.name) ? (en ? " (max)" : " (máx.)") : ""}
-                </span>
-              ) : (
-                <span className="own-tag no">{en ? "not equipped" : "não equipada"}</span>
-              ))}
               {rank.get(main.name) !== undefined && rank.get(main.name)! < 3 && groups.length > 1 && (
                 <span className="up-rank" title={en ? "Order to level up with an Uncut Skill Gem: the build's main skills first" : "Ordem para subir com uma Uncut Skill Gem: as skills principais da build primeiro"}>
                   {en ? `#${rank.get(main.name)! + 1} to level` : `${rank.get(main.name)! + 1}º a subir`}
@@ -1147,8 +1100,7 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
               <div className="supports">
                 <small>{en ? "Supports:" : "Suportes:"}</small>
                 {grp.gems.slice(1).map((s, j) => (
-                  <span key={j} className={"gem" + (isNew(s.name) ? " new" : "") + (acct ? (hasSup(s.name, main.name) ? " owned" : " missing") : "")} {...hover(s.name)}>
-                    {acct && hasSup(s.name, main.name) && <b className="own-check">✓</b>}
+                  <span key={j} className={"gem" + (isNew(s.name) ? " new" : "")} {...hover(s.name)}>
                     <GemPic small src={info(s.name)?.icon ?? s.icon} alt={s.name} />
                     {s.name}
                     {info(s.name)?.req && <i className={"attr-tag " + info(s.name)!.req!.attr}>+{info(s.name)!.req!.n} {ATTR_SHORT[lang][info(s.name)!.req!.attr]}</i>}
@@ -1366,143 +1318,6 @@ export function RotationView({ build, stage, level }: { build: ImportedBuild; st
 /** Same list, kept for the build plan screen. */
 export const GemList = ({ stage, prev, level = 1 }: { stage: BuildStage; prev?: BuildStage; level?: number }) => <SkillList stage={stage} prev={prev} level={level} />;
 
-/* ================================================================ official account (optional) */
-
-export function AccountButton({ charName, stage }: { charName?: string; stage?: BuildStage }) {
-  const [st, setSt] = useState<AccountStatus>();
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    bridge.account().then((r) => r.ok && setSt(r.data));
-  }, []);
-  return (
-    <>
-      <button className={"btn small " + (st?.linked ? "ghost linked" : "ghost")} onClick={() => setOpen(true)}
-        title={st?.linked ? `Conta ligada${st.name ? `: ${st.name}` : ""}` : "Ler seus itens e gemas reais da conta oficial (opcional)"}>
-        <UserRound size={14} /> {st?.linked ? "Meu personagem real" : "Ler da conta"}
-      </button>
-      {open && <AccountModal st={st} setSt={setSt} charName={charName} stage={stage} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-
-function AccountModal({ st, setSt, charName, stage, onClose }: {
-  st?: AccountStatus; setSt: (s: AccountStatus) => void; charName?: string; stage?: BuildStage; onClose: () => void;
-}) {
-  const [agree, setAgree] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string>();
-  const [chars, setChars] = useState<AccountChar[]>([]);
-  const [pick, setPick] = useState<string>();
-  const [data, setData] = useState<{ items: BuildItem[]; gems: AccountGem[] }>();
-  const [, setAcct] = useStored<{ char: string; at: number; gems: AccountGem[] } | null>("acctGems", null);
-  useEffect(() => { if (data && pick) setAcct({ char: pick, at: Date.now(), gems: data.gems }); }, [data, pick, setAcct]);
-
-  useEffect(() => {
-    if (!st?.linked) return;
-    bridge.accountChars().then((r) => {
-      if (!r.ok) return /expirada/.test(r.error) ? setSt({ linked: false, expired: true }) : setErr(r.error);
-      setChars(r.data);
-      const want = r.data.find((c) => c.name === charName) ?? r.data.find((c) => c.current) ?? r.data[0];
-      setPick(want?.name);
-    });
-  }, [st?.linked, charName]);
-  useEffect(() => {
-    if (!pick) return;
-    setData(undefined);
-    setErr(undefined);
-    bridge.accountChar(pick).then((r) => (r.ok ? setData(r.data) : /expirada/.test(r.error) ? setSt({ linked: false, expired: true }) : setErr(r.error)));
-  }, [pick]);
-
-  const login = async () => {
-    setBusy(true);
-    setErr(undefined);
-    const r = await bridge.accountLogin();
-    setBusy(false);
-    if (r.ok) {
-      setSt(r.data);
-      if (r.data.refused) setErr("Você entrou no site, mas ele não liberou a lista de personagens. Me avise (com um print) para eu ver o que mudou no site.");
-      else if (!r.data.linked) setErr("Não entrou na conta (a janela foi fechada antes de terminar o login).");
-    } else setErr(r.error);
-  };
-  const logout = async () => {
-    const r = await bridge.accountLogout();
-    if (r.ok) setSt(r.data);
-    setChars([]);
-    setData(undefined);
-  };
-
-  const want = stage?.groups.flatMap((g) => g.gems.map((x) => x.name)).filter(Boolean) ?? [];
-  const have = new Set(data?.gems.map((g) => g.name.toLowerCase()) ?? []);
-  const missing = want.filter((n) => !have.has(n.toLowerCase()));
-
-  return (
-    <Modal title={<><UserRound size={15} /> Conta oficial do Path of Exile</>} onClose={onClose}>
-      <div className="account">
-        {!st?.linked ? (
-          <>
-            {st?.expired && !err && <p className="err"><XCircle size={14} /> A sessão do site não está ativa (ela vence depois de um tempo). Entre de novo abaixo.</p>}
-            <div className="verdict warn"><AlertTriangle size={16} /> <b>Leia antes de entrar</b></div>
-            <ul className="account-warn">
-              <li><b>O que faz:</b> lê do site oficial os seus personagens, os itens que estão equipados e as gemas, para comparar com a build.</li>
-              <li><b>Sua senha fica com você:</b> você entra no próprio site <b>pathofexile.com</b>, numa janela da Central. A Central não vê nem guarda a senha; guarda só a sessão do site neste computador, como um navegador.</li>
-              <li><b>Só leitura:</b> não compra, não vende, não mexe em nada da conta nem do jogo.</li>
-              <li><b>Atenção:</b> a GGG ainda não tem um jeito oficial para programas como este pedirem esses dados; a Central usa a mesma página que o seu navegador usa. É opcional: use se quiser, por sua conta.</li>
-              <li><b>Para sair:</b> clique em “Sair da conta” aqui; a sessão é apagada deste computador.</li>
-            </ul>
-            <label className="check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> Entendi e quero ligar minha conta</label>
-            <div className="row">
-              <button className="btn gold" disabled={!agree || busy} onClick={login}>{busy ? "Esperando você entrar…" : "Entrar no site oficial"}</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="row account-top">
-              <span className="pill good"><CheckCircle2 size={13} /> Conta ligada{st.name ? `: ${st.name}` : ""}</span>
-              {chars.length > 0 && (
-                <label className="char-pick">
-                  <select value={pick ?? ""} onChange={(e) => setPick(e.target.value)}>
-                    {chars.map((c) => <option key={c.name} value={c.name}>{c.name} · {classFromGame(c.cls)?.namePt ?? c.cls} nv {c.level}{c.league ? ` · ${c.league}` : ""}</option>)}
-                  </select>
-                  <ChevronDown size={14} />
-                </label>
-              )}
-              <button className="btn ghost small" onClick={logout}>Sair da conta</button>
-            </div>
-            {!data && !err && <p className="hint">Lendo o personagem…</p>}
-            {data && (
-              <div className="account-body">
-                <section>
-                  <h4><ShieldCheck size={14} /> Equipado agora</h4>
-                  {data.items.length ? <GearDoll stage={{ title: "", groups: [], items: data.items }} /> : <p className="hint">Nenhum item equipado.</p>}
-                </section>
-                <section>
-                  <h4><Gem size={14} /> Suas gemas ({data.gems.length})</h4>
-                  {data.gems.length ? (
-                    <div className="supports">
-                      {data.gems.map((g, i) => (
-                        <span key={i} className={"gem" + (g.support ? " sup" : "")}>
-                          {g.icon && <img src={g.icon} alt="" />}{g.name}{g.level ? ` · nv ${g.level}` : ""}
-                        </span>
-                      ))}
-                    </div>
-                  ) : <p className="hint">O site não mostrou gemas para este personagem.</p>}
-                  {stage && data.gems.length > 0 && (
-                    missing.length ? (
-                      <p className="farm no"><XCircle size={13} /> Faltam para esta etapa da build: <b>{missing.join(", ")}</b></p>
-                    ) : (
-                      <p className="farm ok"><CheckCircle2 size={13} /> Você tem todas as gemas desta etapa.</p>
-                    )
-                  )}
-                </section>
-              </div>
-            )}
-          </>
-        )}
-        {err && <p className="err"><XCircle size={14} /> {err}</p>}
-      </div>
-    </Modal>
-  );
-}
 /* ================================================================ what to look for on items */
 
 const STAT_RULES: { re: RegExp; pt: string; en: string; kind: "def" | "dmg" | "util" }[] = [

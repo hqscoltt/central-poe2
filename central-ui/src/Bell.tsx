@@ -60,6 +60,7 @@ function UpdateBox({ update, version }: { update: UpdateState; version: string }
     <div className={"update-box" + (update.state === "ready" ? " ready" : "")}>
       <div>
         <b>Central PoE2 v{version}</b>
+        <small className="legal-small">This product isn&apos;t affiliated with or endorsed by Grinding Gear Games in any way.</small>
         <small>{text}</small>
       </div>
       {action ?? (

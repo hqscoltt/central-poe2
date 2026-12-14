@@ -188,6 +188,7 @@ export function HomePanel() {
           <p className="hint">Dica: arraste as abas das janelas para os lados para ver dois sites ao mesmo tempo.</p>
         </section>
       </div>
+      <p className="legal-note">Central PoE2 é um projeto de fã, gratuito. This product isn't affiliated with or endorsed by Grinding Gear Games in any way. Path of Exile é marca da Grinding Gear Games.</p>
     </div>
   );
 }

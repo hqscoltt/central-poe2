@@ -87,7 +87,7 @@ Toda tela da Central e todo site (Maxroll, Mobalytics, ranking, mercado, wiki, b
 - **Preço de item no jogo:** passe o mouse num item e aperte `Ctrl + D`. Um painel abre por cima do jogo com o preço no mercado. Funciona com o jogo em **tela cheia em janela**.
 - **Esse item serve?:** cole um item (`Ctrl + C` no jogo) e veja se ele combina com a sua classe.
 - **Filtro de loot:** instala o filtro NeverSink, que destaca os itens que valem a pena pegar.
-- **Ler da conta (opcional):** entre com a sua conta do site oficial para a Central comparar o que você **realmente** tem equipado com o que o guia pede. É opcional e a Central explica tudo antes de você entrar.
+- **Ler da conta:** desligado por enquanto. Ele volta quando a GGG registrar a Central na API oficial (OAuth); só então a Central poderá ler, com a sua autorização, os itens e gemas dos seus personagens do PoE 2.
 - **Path of Building:** botão para abrir o planejador de builds mais usado da comunidade.
 - **Novidades:** o sininho avisa de notícias do jogo e de versões novas do Path of Building, do filtro e da própria Central, com aviso no Windows se você quiser.
 - **Atualiza sozinha.**
@@ -120,7 +120,7 @@ Baseado no [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) (Kvan
 [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade) (SnosMe). Licença MIT: veja [LICENSE](LICENSE).
 O README original está em [README.Exiled-Exchange-2.md](README.Exiled-Exchange-2.md).
 
-Path of Exile é marca da Grinding Gear Games. Este é um projeto de fã, sem ligação com a GGG.
+Path of Exile é marca da Grinding Gear Games. Este é um projeto de fã, sem ligação com a GGG. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 
 ## Desenvolvimento
 

@@ -33,9 +33,4 @@ contextBridge.exposeInMainWorld("central", {
   classPlan: (classId: string, force?: boolean) => ipcRenderer.invoke("central:class-plan", classId, force),
   passiveTree: () => ipcRenderer.invoke("central:tree"),
   gems: (names: string[]) => ipcRenderer.invoke("central:gems", names),
-  account: () => ipcRenderer.invoke("central:account"),
-  accountLogin: () => ipcRenderer.invoke("central:account-login"),
-  accountLogout: () => ipcRenderer.invoke("central:account-logout"),
-  accountChars: () => ipcRenderer.invoke("central:account-chars"),
-  accountChar: (name: string) => ipcRenderer.invoke("central:account-char", name),
 });

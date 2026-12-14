@@ -5,12 +5,11 @@ import readline from "node:readline";
 import { classPlan } from "./plans";
 import { passiveTree } from "./tree";
 import { gemInfo } from "./gems";
-import { accountCharacter, accountCharacters, accountLogin, accountLogout, accountStatus } from "./account";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { EventEmitter } from "node:events";
-import { app, clipboard, dialog, ipcMain, net, type BrowserWindow } from "electron";
+import { app, clipboard, dialog, ipcMain, net, session, type BrowserWindow } from "electron";
 import { jsonStore } from "./settings";
 
 const UA = { "User-Agent": "central-poe2" };
@@ -468,6 +467,8 @@ export class CentralTools {
         }
       });
 
+    // the old "Ler da conta" kept a pathofexile.com sign-in here: the feature is gone, drop the session
+    void app.whenReady().then(() => session.fromPartition("persist:poe-account").clearStorageData()).catch(() => undefined);
     handle("central:clipboard", () => clipboard.readText());
     handle("central:game-state", () => this.gameLog.state);
     handle("central:game-choose-log", async () => {
@@ -496,11 +497,6 @@ export class CentralTools {
     handle("central:build-import", (text: string) => importBuild(text));
     handle("central:class-plan", (classId: string, force?: boolean) => classPlan(classId, !!force));
     handle("central:tree", () => passiveTree());
-    handle("central:account", () => accountStatus());
-    handle("central:account-login", () => accountLogin(this.win?.()));
-    handle("central:account-logout", () => accountLogout());
-    handle("central:account-chars", () => accountCharacters());
-    handle("central:account-char", (name: string) => accountCharacter(String(name)));
   }
 
   attach(getWin: () => BrowserWindow | undefined) {

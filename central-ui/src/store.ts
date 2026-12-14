@@ -121,20 +121,12 @@ interface CentralBridge {
   classPlan(classId: string, force?: boolean): Promise<Result<ImportedBuild>>;
   passiveTree(): Promise<Result<PassiveTree>>;
   gems(names: string[]): Promise<Result<Record<string, GemInfo>>>;
-  account(): Promise<Result<AccountStatus>>;
-  accountLogin(): Promise<Result<AccountStatus>>;
-  accountLogout(): Promise<Result<AccountStatus>>;
-  accountChars(): Promise<Result<AccountChar[]>>;
-  accountChar(name: string): Promise<Result<{ items: BuildItem[]; gems: AccountGem[] }>>;
 }
 
 export interface GemInfo { name: string; support: boolean; tags: string[]; desc: string; stats: string[]; levels: { lv: number; req: number; stats: string[] }[]; en?: { desc: string; stats: string[]; levels: string[][] }; icon?: string;
   /** support gems: attribute asked while socketed (they add up). null: not known */
   req?: { attr: "str" | "dex" | "int"; n: number } | null }
 export interface GameChar { name: string; cls: string; level: number; at: number }
-export interface AccountStatus { linked: boolean; name?: string; /** the site stopped accepting the saved sign in */ expired?: boolean; /** signed in, but the site did not hand out the characters */ refused?: boolean }
-export interface AccountChar { name: string; cls: string; level: number; league?: string; current?: boolean }
-export interface AccountGem { name: string; icon?: string; level?: number; support: boolean; /** for a support: the skill it is socketed in */ in?: string }
 
 /** [id, x, y, kind, name, stats, ascendancy, icon]: kind s start, k keystone, n notable, j jewel, a attribute, o normal */
 export type TreeNode = [number, number, number, string, string, string[], string | null, number];
@@ -262,11 +254,6 @@ export const bridge: CentralBridge = {
   classPlan: (c, f) => window.central?.classPlan(c, f) ?? offline(),
   passiveTree: () => window.central?.passiveTree() ?? offline(),
   gems: (n) => window.central?.gems?.(n) ?? offline(),
-  account: () => window.central?.account?.() ?? offline(),
-  accountLogin: () => window.central?.accountLogin?.() ?? offline(),
-  accountLogout: () => window.central?.accountLogout?.() ?? offline(),
-  accountChars: () => window.central?.accountChars?.() ?? offline(),
-  accountChar: (n) => window.central?.accountChar?.(n) ?? offline(),
 };
 
 export function useNotifyState() {

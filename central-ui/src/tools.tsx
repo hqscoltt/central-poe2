@@ -31,7 +31,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { CLASSES, type ClassInfo, type Def, type Stat } from "./data";
-import { AccountButton, CharPicker, GearDoll, GearFocus, GemList, LangToggle, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame, useLang } from "./game";
+import { CharPicker, GearDoll, GearFocus, GemList, LangToggle, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame, useLang } from "./game";
 import { LAYOUT_URL, WALKTHROUGH_URL, zoneTips } from "./zones";
 import {
   bridge,
@@ -140,7 +140,6 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
             </span>
           )}
           <LangToggle />
-          <AccountButton charName={ch.cur?.name} stage={st} />
           <button className="btn gold small" onClick={() => setShowTree(true)} disabled={!st}><Network size={14} /> Árvore</button>
           {build?.source?.url && (
             <button className="btn ghost small" title={build.source.url} onClick={() => openUrl(`Guia: ${guideName(build)}`, build.source!.url)}>

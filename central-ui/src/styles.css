@@ -740,12 +740,6 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .support-card .mod { color: #8f9cf0; }
 .support-card .dim { color: var(--muted); }
 /* ---------- official account ---------- */
-.account { padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.account-warn { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text); }
-.account .check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-.account-top { align-items: center; gap: 10px; flex-wrap: wrap; }
-.account-body { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 16px; }
-.account-body h4 { margin: 4px 0 8px; }
 .supports .gem.sup { border-color: #3f6aa8; }
 .btn.linked { border-color: #3f5a33; color: #b9e0a5; }
 /* ---------- smooth side menu (60 fps) ----------
@@ -850,18 +844,6 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .attr-tag.str, .attr-need-line.str { color: #e0614a; } .attr-tag.dex, .attr-need-line.dex { color: #6fcf6a; } .attr-tag.int, .attr-need-line.int { color: #6aa8ef; }
 .attr-need-line { display: block; font-size: 11px; }
 
-/* gems the character already has (read from the account) */
-.acct-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#9fd39a;margin:2px 0 8px}
-.acct-line.dim{color:var(--muted,#9a8f7d)}
-.acct-line .btn{margin-left:4px}
-.own-tag{font-size:11px;padding:2px 8px;border-radius:10px;background:rgba(90,170,90,.18);color:#9fd39a;border:1px solid rgba(90,170,90,.35);white-space:nowrap}
-.own-tag.max{background:rgba(90,170,90,.1);color:#7fb57a}
-.own-tag.no{background:rgba(200,90,70,.12);color:#e0a090;border-color:rgba(200,90,70,.3)}
-.skill.owned{border-color:rgba(90,170,90,.3)}
-.gem.owned{border-color:rgba(90,170,90,.55)!important}
-.gem.missing{opacity:.75;border-style:dashed!important}
-.own-check{color:#8fd48a;font-size:12px;margin-right:2px}
-
 /* "Nesta área": what to do in the campaign area */
 .zone-card{margin:0 0 12px;padding:0;overflow:hidden}
 .zone-head{display:flex;align-items:center;gap:8px;width:100%;padding:10px 14px;background:none;border:0;color:inherit;cursor:pointer;text-align:left;font:inherit}
@@ -879,3 +861,7 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .zone-foot{flex-wrap:wrap;align-items:center!important;gap:14px!important;margin-top:4px!important;border-top:1px solid rgba(255,255,255,.06);padding-top:8px}
 .zone-foot .link{display:inline-flex;align-items:center;gap:5px}
 .zone-foot small{color:var(--muted,#8d8270);font-size:11.5px}
+
+/* GGG third-party notice */
+.legal-note{margin:18px 0 4px;text-align:center;font-size:11.5px;color:var(--muted,#8d8270);opacity:.85}
+.legal-small{display:block;font-size:10.5px;opacity:.7;margin-top:2px}
