@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { CLASSES, type ClassInfo, type Def, type Stat } from "./data";
 import { CharPicker, GearDoll, GearFocus, GemList, LangToggle, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame, useLang } from "./game";
-import { LAYOUT_URL, WALKTHROUGH_URL, ZONES, zoneTips, type Zone } from "./zones";
+import { LAYOUT_URL, WALKTHROUGH_URL, ZONE_MAPS, ZONES, zoneTips, type Zone } from "./zones";
 import {
   bridge,
   useStored,
@@ -346,14 +346,48 @@ export function CampaignPanel({ openUrl }: { openUrl: (t: string, u: string) => 
               </li>
             ))}
           </ol>
-          {shown && <ZoneTips z={shown} en={en} />}
+          <div className="camp-right">
+            {shown && <ZoneTips z={shown} en={en} />}
+            {shown && <ZoneMap z={shown} en={en} openUrl={openUrl} />}
+          </div>
         </div>
         <p className="hint">
-          {en ? "The maps change a little every time, so the route is a tendency, not a fixed path. The map opens the layouts page of Mobalytics in a tab: drag the tab to the side to see both." : "Os mapas mudam um pouco a cada vez, então o caminho é uma tendência, não um trajeto fixo. O mapa abre a página de layouts do Mobalytics numa aba: arraste a aba para o lado para ver os dois juntos."}{" "}
+          {en ? "The maps change a little every time, so the route is a tendency, not a fixed path." : "Os mapas mudam um pouco a cada vez, então o caminho é uma tendência, não um trajeto fixo."}{" "}
           <button className="link" onClick={() => openUrl(en ? "Campaign walkthrough" : "Passo a passo da campanha", WALKTHROUGH_URL)}>{en ? "Full walkthrough (Maxroll)" : "Passo a passo completo (Maxroll)"}</button>
         </p>
       </div>
     </Panel>
+  );
+}
+
+/** names of the pictures when they are parts of the area, not versions of it: [pt, en] */
+const MAP_PARTS: Record<string, [string[], string[]]> = {
+  "Ogham Manor": [["1º andar", "2º andar", "3º andar"], ["First floor", "Second floor", "Third floor"]],
+  "The Hunting Grounds": [["Área", "Chefe"], ["Area", "Boss"]],
+};
+
+/** The map picture(s) of the area, by the Campaign Codex community (Mobalytics) */
+function ZoneMap({ z, en, openUrl }: { z: Zone; en: boolean; openUrl: (t: string, u: string) => void }) {
+  const pics = ZONE_MAPS[z.name] ?? [];
+  const [n, setN] = useState(0);
+  const [big, setBig] = useState(false);
+  useEffect(() => setN(0), [z.name]);
+  if (!pics.length) return <p className="hint">{en ? "No map for this area: it is short or a straight path." : "Sem mapa para esta área: ela é curta ou um caminho reto."}</p>;
+  const src = pics[Math.min(n, pics.length - 1)];
+  return (
+    <div className="camp-map">
+      <p className="camp-map-head">
+        <MapIcon size={14} /> {en ? "Map of this area" : "Mapa desta área"}
+        {pics.length > 1 && pics.map((_, k) => (
+          <button key={k} className={"chip" + (k === n ? " on" : "")} onClick={() => setN(k)}>{MAP_PARTS[z.name]?.[en ? 1 : 0][k] ?? `${en ? "Version" : "Versão"} ${k + 1}`}</button>
+        ))}
+      </p>
+      <img key={src} className={"camp-map-img" + (big ? " big" : "")} src={src} alt={z.name} title={en ? "Click to enlarge" : "Clique para ampliar"} onClick={() => setBig(!big)} />
+      <small className="dim">
+        {en ? "Map by the Campaign Codex community, on Mobalytics. The area changes a little every time: it may be mirrored." : "Mapa da comunidade Campaign Codex, no Mobalytics. A área muda um pouco a cada vez: pode vir espelhada."}{" "}
+        <button className="link" onClick={() => LAYOUT_URL[z.act] && openUrl(en ? `Map: Act ${z.act}` : `Mapa: Ato ${z.act}`, LAYOUT_URL[z.act])}>{en ? "See the guide" : "Ver o guia"}</button>
+      </small>
+    </div>
   );
 }
 
