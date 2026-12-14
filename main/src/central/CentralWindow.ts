@@ -196,6 +196,15 @@ export class CentralWindow {
     });
     win.webContents.on("did-attach-webview", (_, wc) => {
       hideAdBoxes(wc);
+      // browser-like tab keys also work while a site has the focus
+      wc.on("before-input-event", (e, input) => {
+        if (input.type !== "keyDown" || !(input.control || input.meta)) return;
+        const k = input.key.toLowerCase();
+        const key = k === "w" && !input.shift ? "close" : k === "t" && input.shift ? "reopen" : k === "tab" ? (input.shift ? "prev" : "next") : undefined;
+        if (!key) return;
+        e.preventDefault();
+        if (!win.isDestroyed()) win.webContents.send("central:tab-key", key);
+      });
       // "open in new tab" links stay inside the same panel
       wc.setWindowOpenHandler(({ url }) => {
         if (isWeb(url)) wc.loadURL(url);

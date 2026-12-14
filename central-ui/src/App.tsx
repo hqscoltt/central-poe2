@@ -22,13 +22,14 @@ import {
   PictureInPicture2,
   Play,
   UserCog,
+  Signpost,
 } from "lucide-react";
 import { CLASSES, SITES, classGuideUrl } from "./data";
 import { Onboarding } from "./Onboarding";
 import poe2Icon from "./poe2-icon.png";
 import { NotificationBell } from "./Bell";
 import { AppContext, HomePanel, SitePanel, type AppActions } from "./panels";
-import { BuildPanel, EconomyPanel, FilterPanel, ItemCheckPanel, LevelingPanel } from "./tools";
+import { BuildPanel, CampaignPanel, EconomyPanel, FilterPanel, ItemCheckPanel, LevelingPanel } from "./tools";
 import { bridge, clearLayout, readLayout, saveLayout, useProfile, useSidebarPinned } from "./store";
 
 const theme: DockviewTheme = { name: "central", className: "dockview-theme-central" };
@@ -38,6 +39,7 @@ const components = {
   home: HomePanel,
   site: SitePanel,
   "t-leveling": () => { const a = useA(); return <LevelingPanel profile={a.profile} openUrl={a.openUrl} openPlan={a.openPlan} />; },
+  "t-campaign": () => <CampaignPanel openUrl={useA().openUrl} />,
   "t-item": () => <ItemCheckPanel profile={useA().profile} />,
   "t-filter": () => <FilterPanel openUrl={useA().openUrl} />,
   "t-build": () => { const a = useA(); return <BuildPanel profile={a.profile} openUrl={a.openUrl} onUseClass={a.setClass} />; },
@@ -46,6 +48,7 @@ const components = {
 
 const TOOLS = [
   { id: "t-leveling", title: "Leveling", hint: "Onde você está no jogo", icon: MapPinned },
+  { id: "t-campaign", title: "Campanha", hint: "O que fazer em cada área", icon: Signpost },
   { id: "t-item", title: "Esse item serve?", hint: "Confere para a sua classe", icon: ShieldCheck },
   { id: "t-filter", title: "Filtro de Loot", hint: "Instalar o NeverSink", icon: Funnel },
   { id: "t-build", title: "Plano da build", hint: "O que buscar no seu nível", icon: Import },
@@ -170,7 +173,9 @@ export function App() {
   const resetLayout = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
+    clearing.current = true;
     api.clear();
+    clearing.current = false;
     clearLayout();
     openHome();
   }, [openHome]);
@@ -200,9 +205,64 @@ export function App() {
       });
       e.api.onDidActivePanelChange((ev) => setActive(ev.panel?.id));
       setActive(e.api.activePanel?.id);
+      // remember closed tabs for Ctrl+Shift+T
+      e.api.onDidRemovePanel((p) => {
+        if (clearing.current) return;
+        closed.current.push({ id: p.id, title: p.title ?? "", component: p.view.contentComponent, params: (p.params ?? {}) as Record<string, unknown> });
+        if (closed.current.length > 20) closed.current.shift();
+      });
     },
     [],
   );
+
+  const closed = useRef<{ id: string; title: string; component: string; params: Record<string, unknown> }[]>([]);
+  const clearing = useRef(false);
+  const tabKey = useCallback((k: string) => {
+    const api = apiRef.current;
+    if (!api) return;
+    if (k === "close") {
+      const p = api.activePanel;
+      if (p) api.removePanel(p);
+    } else if (k === "reopen") {
+      const c = closed.current.pop();
+      if (!c) return;
+      if (api.getPanel(c.id)) api.getPanel(c.id)?.api.setActive();
+      else api.addPanel({ id: c.id, title: c.title, component: c.component, params: c.params, renderer: "always" });
+    } else if (k === "next" || k === "prev") {
+      const g = api.activeGroup;
+      if (!g || g.panels.length < 2) return;
+      const i = g.panels.findIndex((x) => x.id === g.activePanel?.id);
+      g.panels[(i + (k === "next" ? 1 : g.panels.length - 1)) % g.panels.length].api.setActive();
+    }
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      const key = k === "w" && !e.shiftKey ? "close" : k === "t" && e.shiftKey ? "reopen" : k === "tab" ? (e.shiftKey ? "prev" : "next") : undefined;
+      if (!key) return;
+      e.preventDefault();
+      tabKey(key);
+    };
+    // middle click on a tab closes it
+    const onAux = (e: MouseEvent) => {
+      if (e.button !== 1) return;
+      const tab = (e.target as HTMLElement).closest(".dv-tab");
+      if (!tab) return;
+      e.preventDefault();
+      const api = apiRef.current;
+      const group = api?.groups.find((g) => g.element.contains(tab));
+      const tabs = group ? [...group.element.querySelectorAll(".dv-tab")] : [];
+      const p = group?.panels[tabs.indexOf(tab)];
+      if (api && p) api.removePanel(p);
+    };
+    const noScroll = (e: MouseEvent) => { if (e.button === 1 && (e.target as HTMLElement).closest(".dv-tab")) e.preventDefault(); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("auxclick", onAux);
+    window.addEventListener("mousedown", noScroll);
+    const off = bridge.onTabKey(tabKey);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("auxclick", onAux); window.removeEventListener("mousedown", noScroll); off(); };
+  }, [tabKey]);
 
   const actions: AppActions | null = useMemo(
     () =>

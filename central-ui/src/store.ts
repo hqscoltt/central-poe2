@@ -104,6 +104,7 @@ interface CentralBridge {
   openExternal(url: string): Promise<void>;
   getState(): Promise<NotifyState>;
   onState(cb: (s: NotifyState) => void): () => void;
+  onTabKey(cb: (k: string) => void): () => void;
   markAllRead(): Promise<void>;
   clearNotifications(): Promise<void>;
   setWindowsNotifications(on: boolean): Promise<void>;
@@ -237,6 +238,7 @@ export const bridge: CentralBridge = {
     window.central?.openExternal(url) ?? Promise.resolve(void window.open(url, "_blank")),
   getState: () => window.central?.getState() ?? Promise.resolve(emptyState),
   onState: (cb) => window.central?.onState(cb) ?? (() => {}),
+  onTabKey: (cb) => window.central?.onTabKey?.(cb) ?? (() => {}),
   markAllRead: () => window.central?.markAllRead() ?? Promise.resolve(),
   clearNotifications: () => window.central?.clearNotifications() ?? Promise.resolve(),
   setWindowsNotifications: (on) => window.central?.setWindowsNotifications(on) ?? Promise.resolve(),

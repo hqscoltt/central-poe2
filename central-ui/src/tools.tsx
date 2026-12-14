@@ -29,10 +29,11 @@ import {
   TrendingDown,
   TrendingUp,
   XCircle,
+  Signpost,
 } from "lucide-react";
 import { CLASSES, type ClassInfo, type Def, type Stat } from "./data";
 import { CharPicker, GearDoll, GearFocus, GemList, LangToggle, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame, useLang } from "./game";
-import { LAYOUT_URL, WALKTHROUGH_URL, zoneTips } from "./zones";
+import { LAYOUT_URL, WALKTHROUGH_URL, ZONES, zoneTips, type Zone } from "./zones";
 import {
   bridge,
   useStored,
@@ -304,6 +305,68 @@ export function ItemCheckPanel({ profile }: { profile: Profile }) {
         </section>
       </div>
     </Panel>
+  );
+}
+
+/* ================================================================ campaign (side menu) */
+
+/** Every campaign area, act by act; follows the area the character is in, any area can be opened */
+export function CampaignPanel({ openUrl }: { openUrl: (t: string, u: string) => void }) {
+  const g = useGame();
+  const [lang] = useLang();
+  const en = lang === "en";
+  const here = zoneTips(g.zone);
+  const [act, setAct] = useState<number>(here?.act ?? 1);
+  const [pick, setPick] = useState<string>();
+  useEffect(() => { if (here) { setAct(here.act); setPick(undefined); } }, [here?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  const acts = [...new Set(ZONES.map((z) => z.act))];
+  const list = ZONES.filter((z) => z.act === act);
+  const shown = ZONES.find((z) => z.name === pick) ?? (here?.act === act ? here : list[0]);
+  return (
+    <Panel>
+      <Head icon={Signpost} title={en ? "Campaign" : "Campanha"} sub={en ? "What to do in each area and the fastest way through. Follows the area you are in." : "O que fazer em cada área e o caminho mais rápido. Acompanha a área em que você está."} />
+      <div className="camp">
+        <div className="camp-acts">
+          {acts.map((a) => (
+            <button key={a} className={"chip" + (a === act ? " on" : "")} onClick={() => { setAct(a); setPick(undefined); }}>{en ? "Act" : "Ato"} {a}</button>
+          ))}
+          {LAYOUT_URL[act] && (
+            <button className="btn" onClick={() => openUrl(en ? `Map: Act ${act}` : `Mapa: Ato ${act}`, LAYOUT_URL[act])}>
+              <MapIcon size={15} /> {en ? "Open the map of this act" : "Abrir o mapa deste ato"}
+            </button>
+          )}
+        </div>
+        <div className="camp-body">
+          <ol className="camp-list">
+            {list.map((z) => (
+              <li key={z.name}>
+                <button className={(z === shown ? "on" : "") + (z === here ? " here" : "")} onClick={() => setPick(z.name)}>
+                  {z.name}{z === here && <small> · {en ? "you are here" : "você está aqui"}</small>}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {shown && <ZoneTips z={shown} en={en} />}
+        </div>
+        <p className="hint">
+          {en ? "The maps change a little every time, so the route is a tendency, not a fixed path. The map opens the layouts page of Mobalytics in a tab: drag the tab to the side to see both." : "Os mapas mudam um pouco a cada vez, então o caminho é uma tendência, não um trajeto fixo. O mapa abre a página de layouts do Mobalytics numa aba: arraste a aba para o lado para ver os dois juntos."}{" "}
+          <button className="link" onClick={() => openUrl(en ? "Campaign walkthrough" : "Passo a passo da campanha", WALKTHROUGH_URL)}>{en ? "Full walkthrough (Maxroll)" : "Passo a passo completo (Maxroll)"}</button>
+        </p>
+      </div>
+    </Panel>
+  );
+}
+
+function ZoneTips({ z, en }: { z: Zone; en: boolean }) {
+  const t = en ? z.en : z.pt;
+  return (
+    <div className="zone-body camp-tips">
+      <h3>{z.name} <small>· {en ? "Act" : "Ato"} {z.act}</small></h3>
+      <p className="zone-do"><Target size={14} /> <span><b>{en ? "Do:" : "Fazer:"}</b> {t.f}</span></p>
+      {t.b && <p className="zone-bonus"><Star size={14} /> <span><b>{en ? "Don’t miss:" : "Não perca:"}</b> {t.b}</span></p>}
+      {t.c && <p className="zone-path"><Route size={14} /> <span><b>{en ? "Fast route:" : "Caminho rápido:"}</b> {t.c}</span></p>}
+      {t.p && <p className="zone-skip"><FastForward size={14} /> <span><b>{en ? "Can skip:" : "Pode pular:"}</b> {t.p}</span></p>}
+    </div>
   );
 }
 

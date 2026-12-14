@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld("central", {
     ipcRenderer.on("central:state", listener);
     return () => ipcRenderer.removeListener("central:state", listener);
   },
+  onTabKey: (cb: (k: string) => void) => {
+    const listener = (_: unknown, k: string) => cb(k);
+    ipcRenderer.on("central:tab-key", listener);
+    return () => ipcRenderer.removeListener("central:tab-key", listener);
+  },
   markAllRead: () => ipcRenderer.invoke("central:mark-read"),
   clearNotifications: () => ipcRenderer.invoke("central:clear"),
   setWindowsNotifications: (on: boolean) => ipcRenderer.invoke("central:set-win-notify", on),
