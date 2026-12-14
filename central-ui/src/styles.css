@@ -861,3 +861,21 @@ select { font: inherit; color: var(--text); background: #0d0a08; border: 1px sol
 .gem.owned{border-color:rgba(90,170,90,.55)!important}
 .gem.missing{opacity:.75;border-style:dashed!important}
 .own-check{color:#8fd48a;font-size:12px;margin-right:2px}
+
+/* "Nesta área": what to do in the campaign area */
+.zone-card{margin:0 0 12px;padding:0;overflow:hidden}
+.zone-head{display:flex;align-items:center;gap:8px;width:100%;padding:10px 14px;background:none;border:0;color:inherit;cursor:pointer;text-align:left;font:inherit}
+.zone-head b{color:#e8c77a;letter-spacing:.04em;text-transform:uppercase;font-size:13px}
+.zone-head .zone-name{color:var(--muted,#a89c86);font-size:13px}
+.zone-head .chev{margin-left:auto;transition:transform .15s}
+.zone-card.closed .zone-head .chev{transform:rotate(-90deg)}
+.zone-body{padding:0 16px 12px;display:grid;gap:6px}
+.zone-body p{display:flex;gap:8px;align-items:flex-start;margin:0;font-size:13.5px;line-height:1.45}
+.zone-body p svg{flex:none;margin-top:3px}
+.zone-do svg{color:#e8c77a}
+.zone-bonus{color:#f0d79a}.zone-bonus svg{color:#f3c14b}
+.zone-path svg{color:#7fc4e8}
+.zone-skip{color:var(--muted,#a89c86)}
+.zone-foot{flex-wrap:wrap;align-items:center!important;gap:14px!important;margin-top:4px!important;border-top:1px solid rgba(255,255,255,.06);padding-top:8px}
+.zone-foot .link{display:inline-flex;align-items:center;gap:5px}
+.zone-foot small{color:var(--muted,#8d8270);font-size:11.5px}

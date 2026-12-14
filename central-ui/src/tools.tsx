@@ -2,6 +2,13 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   BookOpen,
+  ChevronDown,
+  Compass,
+  FastForward,
+  Map as MapIcon,
+  Route,
+  Star,
+  Target,
   CheckCircle2,
   ClipboardPaste,
   Coins,
@@ -24,7 +31,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { CLASSES, type ClassInfo, type Def, type Stat } from "./data";
-import { AccountButton, CharPicker, GearDoll, GearFocus, GemList, LangToggle, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame } from "./game";
+import { AccountButton, CharPicker, GearDoll, GearFocus, GemList, LangToggle, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame, useLang } from "./game";
+import { LAYOUT_URL, WALKTHROUGH_URL, zoneTips } from "./zones";
 import {
   bridge,
   useStored,
@@ -144,6 +152,7 @@ export function LevelingPanel({ profile, openUrl, openPlan }: { profile: Profile
           {build?.auto && <button className="icon-btn" title="Atualizar a build" onClick={() => refresh(true)}><RefreshCw size={14} /></button>}
         </div>
       </section>
+      {ch.isLive && g.zone && <ZoneCard zone={g.zone} openUrl={openUrl} />}
       {st ? (
         <div className="lv-grid">
           <section className="card framed lv-gear">
@@ -300,6 +309,39 @@ export function ItemCheckPanel({ profile }: { profile: Profile }) {
 }
 
 /* ================================================================ loot filter */
+
+/** "Nesta área": what to do in the campaign area the character is in, and how to cross it fast */
+function ZoneCard({ zone, openUrl }: { zone: string; openUrl: (t: string, u: string) => void }) {
+  const [lang] = useLang();
+  const en = lang === "en";
+  const [open, setOpen] = useStored<boolean>("zoneCardOpen", true);
+  const z = zoneTips(zone);
+  if (!z) return null; // towns, hideouts, endgame maps
+  const t = en ? z.en : z.pt;
+  return (
+    <section className={"card zone-card" + (open ? "" : " closed")}>
+      <button className="zone-head" onClick={() => setOpen(!open)}>
+        <Compass size={15} className="gold" />
+        <b>{en ? "In this area" : "Nesta área"}</b>
+        <span className="zone-name">{z.name} · {en ? "Act" : "Ato"} {z.act}</span>
+        <ChevronDown size={15} className="chev" />
+      </button>
+      {open && (
+        <div className="zone-body">
+          <p className="zone-do"><Target size={14} /> <span><b>{en ? "Do:" : "Fazer:"}</b> {t.f}</span></p>
+          {t.b && <p className="zone-bonus"><Star size={14} /> <span><b>{en ? "Don\u2019t miss:" : "Não perca:"}</b> {t.b}</span></p>}
+          {t.c && <p className="zone-path"><Route size={14} /> <span><b>{en ? "Fast route:" : "Caminho rápido:"}</b> {t.c}</span></p>}
+          {t.p && <p className="zone-skip"><FastForward size={14} /> <span><b>{en ? "Can skip:" : "Pode pular:"}</b> {t.p}</span></p>}
+          <p className="zone-foot">
+            {LAYOUT_URL[z.act] && <button className="link" onClick={() => openUrl(en ? `Layouts: Act ${z.act}` : `Layouts: Ato ${z.act}`, LAYOUT_URL[z.act])}><MapIcon size={13} /> {en ? "See the area layouts" : "Ver os layouts das áreas"}</button>}
+            <button className="link" onClick={() => openUrl(en ? "Campaign walkthrough" : "Passo a passo da campanha", WALKTHROUGH_URL)}><BookOpen size={13} /> {en ? "Full walkthrough" : "Passo a passo completo"}</button>
+            <small>{en ? "The map changes a little every time: the route is a tendency." : "O mapa muda um pouco a cada vez: o caminho é uma tendência."} {en ? "Sources:" : "Fontes:"} Maxroll (havoc616), Campaign Codex.</small>
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function FilterPanel({ openUrl }: { openUrl: (t: string, u: string) => void }) {
   const [st, setSt] = useState<FilterStatus>();
