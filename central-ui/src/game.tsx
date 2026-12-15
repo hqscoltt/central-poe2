@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ChevronDown, Crosshair, Gem, Info, MapPinned, Minus, Network, Plus, Search, ShieldCheck, Sparkles, UserRound, X, XCircle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Crosshair, Crown, Gem, Info, MapPinned, Minus, Network, Plus, Search, ShieldCheck, Sparkles, UserRound, X, XCircle, CheckCircle2 } from "lucide-react";
 import { CLASSES, classTrailerEmbed, type ClassInfo } from "./data";
 import {
   bridge, useStored,
@@ -229,9 +229,9 @@ function frameName(n: TreeNode, st: "alloc" | "path" | "unalloc") {
  * Drag to move, wheel to zoom. The mouse snaps to the nearest point.
  */
 function TreeCanvas({
-  tree, cls, ascendancy, path, have, onHover,
+  tree, cls, ascendancy, path, ascPath = [], have, onHover,
 }: {
-  tree: PassiveTree; cls?: ClassInfo; ascendancy?: string; path: number[]; have: number; onHover: (n: TreeNode | null, x: number, y: number) => void;
+  tree: PassiveTree; cls?: ClassInfo; ascendancy?: string; path: number[]; ascPath?: number[]; have: number; onHover: (n: TreeNode | null, x: number, y: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef({ x: 0, y: 0, k: 0.05 });
@@ -242,9 +242,12 @@ function TreeCanvas({
   const nodes = useMemo(() => tree.nodes.filter((n) => !n[6] || n[6] === ascendancy), [tree, ascendancy]);
   const shown = useMemo(() => new Set(nodes.map((n) => n[0])), [nodes]);
   const done = useMemo(() => new Set(path.slice(0, have)), [path, have]);
-  const next = useMemo(() => new Set(path.slice(have, have + 6)), [path, have]);
-  const later = useMemo(() => new Set(path.slice(have + 6)), [path, have]);
+  // the ascendancy: the first trial's 2 points are "next", the rest "later"
+  const next = useMemo(() => new Set([...path.slice(have, have + 6), ...ascPath.slice(0, 2)]), [path, ascPath, have]);
+  const later = useMemo(() => new Set([...path.slice(have + 6), ...ascPath.slice(2)]), [path, ascPath, have]);
   const start = cls ? tree.starts[cls.name] : undefined;
+  // the ascendancy's own start, where its circle's lines begin
+  const ascStart = useMemo(() => tree.nodes.find((n) => n[6] === ascendancy && (n[3] === "s" || n[4] === ascendancy))?.[0], [tree, ascendancy]);
   const art = tree.art;
 
   const schedule = useCallback(() => {
@@ -313,7 +316,7 @@ function TreeCanvas({
       !(Math.max(p[1], q[1]) < vx0 - 1500 || Math.min(p[1], q[1]) > vx1 + 1500 || Math.max(p[2], q[2]) < vy0 - 1500 || Math.min(p[2], q[2]) > vy1 + 1500);
     const base: number[][] = [];
     const lit: Record<"done" | "next" | "later", number[][]> = { done: [], next: [], later: [] };
-    const has = (s: Set<number>, id: number) => s.has(id) || id === start;
+    const has = (s: Set<number>, id: number) => s.has(id) || id === start || id === ascStart;
     for (const e of tree.edges) {
       if (!shown.has(e[0]) || !shown.has(e[1])) continue;
       const p = byId.get(e[0])!;
@@ -534,6 +537,7 @@ function TreeCanvas({
         <button className="icon-btn" title="Afastar" onClick={() => zoom(1 / 1.4)}><Minus size={16} /></button>
         <button className="icon-btn" title="Mostrar o caminho todo" onClick={() => focus(start ? [start, ...path] : path)}><Network size={16} /></button>
         <button className="icon-btn" title="Ir para os próximos pontos" onClick={() => focus(path.slice(Math.max(0, have - 3), have + 6), 0.22)}><Crosshair size={16} /></button>
+        {ascPath.length > 0 && <button className="icon-btn" title="Ver a ascensão" onClick={() => focus(ascStart ? [ascStart, ...ascPath] : ascPath)}><Crown size={16} /></button>}
       </div>
     </div>
   );
@@ -555,6 +559,28 @@ function treeForClass(t: PassiveTree, cls?: string, asc?: string): { tree: Passi
   return { tree: { ...t, nodes }, alias };
 }
 
+/**
+ * As in the game, the ascendancy sits in the class's own circle, in the middle of
+ * the tree, in place of the class picture (the data keeps it far off, on its own).
+ */
+function moveAscendancyHome(r: { tree: PassiveTree; alias: Map<number, number> }, cls?: string, asc?: string) {
+  const t = r.tree;
+  const home = cls ? t.art.classes[cls] : undefined;
+  const own = asc ? t.art.classes[asc] : undefined;
+  if (!home || !own || !asc) return r;
+  const s = home.half / own.half;
+  const mx = (x: number) => home.x + (x - own.x) * s;
+  const my = (y: number) => home.y + (y - own.y) * s;
+  const ids = new Set(t.nodes.filter((n) => n[6] === asc).map((n) => n[0]));
+  const nodes = t.nodes.map((n): TreeNode => (ids.has(n[0]) ? [n[0], mx(n[1]), my(n[2]), n[3], n[4], n[5], n[6], n[7]] : n));
+  const edges = t.edges.map((e) =>
+    ids.has(e[0]) && ids.has(e[1]) && e.length > 2 ? ([e[0], e[1], mx(e[2]), my(e[3]), e[4] * s, ...e.slice(5)] as typeof e) : e,
+  );
+  const classes = { ...t.art.classes, [cls!]: { ...own, x: home.x, y: home.y, half: home.half } };
+  delete classes[asc];
+  return { tree: { ...t, nodes, edges, art: { ...t.art, classes } }, alias: r.alias };
+}
+
 const ATTR_PICK: [string, string, string][] = [
   ["Strength", "+5 to Strength", "Força"],
   ["Dexterity", "+5 to Dexterity", "Destreza"],
@@ -562,7 +588,7 @@ const ATTR_PICK: [string, string, string][] = [
 ];
 
 export function TreeModal({
-  cls, ascendancy, path: rawPath = [], attrs, level, onClose,
+  cls, ascendancy: guideAsc, path: rawPath = [], attrs, level, onClose,
 }: { cls?: ClassInfo; ascendancy?: string; path?: number[]; attrs?: Record<number, number>; level?: number; onClose: () => void }) {
   const [base, setBase] = useState<PassiveTree>();
   const [err, setErr] = useState<string>();
@@ -571,14 +597,29 @@ export function TreeModal({
   useEffect(() => {
     loadTree().then(setBase, (e: Error) => setErr(e.message));
   }, []);
+  // a guide may store the class ("Shadow") where the ascendancy goes: the build's own ascendancy points say which one it is
+  const ascendancy = useMemo(() => {
+    if (!base) return guideAsc;
+    const names = new Set(base.nodes.map((n) => n[6]).filter(Boolean) as string[]);
+    if (guideAsc && names.has(guideAsc)) return guideAsc;
+    const byId0 = new Map(base.nodes.map((n) => [n[0], n]));
+    const count = new Map<string, number>();
+    for (const id of rawPath) {
+      const a = byId0.get(id)?.[6];
+      if (a) count.set(a, (count.get(a) ?? 0) + 1);
+    }
+    const best = [...count].sort((a, b) => b[1] - a[1])[0];
+    return best?.[0] ?? (guideAsc && names.has(guideAsc) ? guideAsc : undefined);
+  }, [base, guideAsc, rawPath]);
   const { tree, alias } = useMemo(() => {
     if (!base) return { tree: undefined, alias: new Map<number, number>() };
-    const r = treeForClass(base, cls?.name, ascendancy);
+    const r = moveAscendancyHome(treeForClass(base, cls?.name, ascendancy), cls?.name, ascendancy);
     if (!attrs || !Object.keys(attrs).length) return r;
     // "+5 to any Attribute": say which one the guide picks
     const nodes = r.tree.nodes.map((n): TreeNode => {
       const a = attrs[n[0]];
-      if (a === undefined || !ATTR_PICK[a]) return n;
+      // only the "+5 to any Attribute" points: a guide also stores choices for ascendancy points
+      if (a === undefined || n[6] || !/attribute/i.test(n[4]) || !ATTR_PICK[a]) return n;
       return [n[0], n[1], n[2], n[3], `Attribute → ${ATTR_PICK[a][0]} (${ATTR_PICK[a][2]})`, [`${ATTR_PICK[a][1]}`, "Select One: escolha esta opção no jogo"], n[6], n[7]];
     });
     return { tree: { ...r.tree, nodes }, alias: r.alias };
@@ -592,9 +633,14 @@ export function TreeModal({
   }, [rawPath, alias, tree]);
   const onHover = useCallback((n: TreeNode | null, x: number, y: number) => setHover(n ? { n, x, y } : null), []);
   const byId = useMemo(() => new Map(tree?.nodes.map((n) => [n[0], n]) ?? []), [tree]);
-  const have = level ? Math.min(path.length, pointsAt(level)) : 0;
-  const nextNodes = path.slice(have, have + 6).map((id) => byId.get(id)).filter(Boolean) as TreeNode[];
-  const bigOnes = path
+  // ascendancy points come from the trials, not from levels: count and list them apart
+  const ascPath = useMemo(() => path.filter((id) => byId.get(id)?.[6]), [path, byId]);
+  const mainPath = useMemo(() => path.filter((id) => !byId.get(id)?.[6]), [path, byId]);
+  const ascNodes = ascPath.map((id) => byId.get(id)).filter(Boolean) as TreeNode[];
+  const trialPt = ["1ª prova", "1ª prova", "2ª prova", "2ª prova", "3ª prova", "3ª prova", "4ª prova", "4ª prova"];
+  const have = level ? Math.min(mainPath.length, pointsAt(level)) : 0;
+  const nextNodes = mainPath.slice(have, have + 6).map((id) => byId.get(id)).filter(Boolean) as TreeNode[];
+  const bigOnes = mainPath
     .map((id, i) => ({ n: byId.get(id), i }))
     .filter((x) => x.n && (x.n[3] === "n" || x.n[3] === "k")) as { n: TreeNode; i: number }[];
   const found = q.length > 2 && tree ? tree.nodes.filter((n) => (n[3] === "n" || n[3] === "k") && (n[4] + " " + n[5].join(" ")).toLowerCase().includes(q.toLowerCase())).slice(0, 12) : [];
@@ -610,7 +656,7 @@ export function TreeModal({
         <div className="tree-main">
           {!tree && !err && <p className="hint center">Carregando a árvore…</p>}
           {err && <p className="err center"><XCircle size={14} /> Não consegui carregar a árvore: {err}</p>}
-          {tree && <TreeCanvas tree={tree} cls={cls} ascendancy={ascendancy} path={path} have={have} onHover={onHover} />}
+          {tree && <TreeCanvas tree={tree} cls={cls} ascendancy={ascendancy} path={mainPath} ascPath={ascPath} have={have} onHover={onHover} />}
           <div className="tree-legend">
             <span><i className="dot done" /> já deveria ter</span>
             <span><i className="dot next" /> próximos pontos</span>
@@ -628,6 +674,20 @@ export function TreeModal({
                 ))}
                 {!nextNodes.length && <li>Você já pegou todos os pontos da build.</li>}
               </ol>
+              {ascNodes.length > 0 && (
+                <>
+                  <h4><Crown size={14} /> Ascensão · {ascendancy}</h4>
+                  <p className="hint">Cada prova de Ascensão dá 2 pontos. Pegue nesta ordem (no jogo, o círculo da ascensão na árvore).</p>
+                  <ol className="node-list big">
+                    {ascNodes.map((n, i) => (
+                      <li key={n[0]} className={"k-" + n[3]}>
+                        <b>{n[4] || "Ponto"}</b> <em>{trialPt[i] ?? ""}</em>
+                        {n[5].length > 0 && <small>{n[5].join(" · ")}</small>}
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
               <h4><Gem size={14} /> Pontos importantes da build</h4>
               <ol className="node-list big">
                 {bigOnes.map(({ n, i }) => (
@@ -653,7 +713,7 @@ export function TreeModal({
       {hover && (
         <Tip x={hover.x} y={hover.y} className={"node-tip k-" + hover.n[3]}>
           <b>{hover.n[4] || "Ponto"}</b>
-          <small>{kindPt(hover.n)}{hover.n[6] ? ` · ${hover.n[6]}` : ""}{path.includes(hover.n[0]) ? ` · na build (ponto ${path.indexOf(hover.n[0]) + 1})` : ""}</small>
+          <small>{kindPt(hover.n)}{hover.n[6] ? ` · ${hover.n[6]}` : ""}{mainPath.includes(hover.n[0]) ? ` · na build (ponto ${mainPath.indexOf(hover.n[0]) + 1})` : ascPath.includes(hover.n[0]) ? ` · ascensão (ponto ${ascPath.indexOf(hover.n[0]) + 1}, ${trialPt[ascPath.indexOf(hover.n[0])] ?? ""})` : ""}</small>
           {hover.n[5].map((s, i) => <span key={i}>{s}</span>)}
         </Tip>
       )}
