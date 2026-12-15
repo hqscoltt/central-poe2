@@ -71,16 +71,34 @@ async function supportReqs(names: string[]): Promise<Record<string, GemInfo["req
   return out;
 }
 
-/** The gem picture from poe2db (its page's preview image). */
-async function poe2dbIcon(name: string): Promise<string | undefined> {
+/** What poe2db's page of a gem says: picture, short description and tags. */
+interface DbGem { icon?: string; desc: string; tags: string[] }
+const GEM_TYPES = "Attack|Spell|Support|Buff|Warcry|Minion|Aura|Herald|Mark|Curse|Persistent|Meta|Shapeshift|Invocation|Grenade";
+async function poe2dbPage(name: string): Promise<DbGem | undefined> {
   try {
     const res = await net.fetch(`https://poe2db.tw/us/${encodeURIComponent(name.replace(/ /g, "_"))}`, { headers: { "User-Agent": "Mozilla/5.0 central-poe2" } });
     if (!res.ok) return undefined;
-    const m = (await res.text()).match(/og:image" content="(https:\/\/cdn\.poe2db\.tw\/image\/[^"]+)"/);
-    return m?.[1];
+    const html = await res.text();
+    const icon = html.match(/og:image" content="(https:\/\/cdn\.poe2db\.tw\/image\/[^"]+)"/)?.[1];
+    if (!icon) return undefined;
+    const desc = (html.match(/og:description" content="([^"]*)"/)?.[1] ?? "").replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
+    const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    const m = text.match(new RegExp(`\\b(${GEM_TYPES})\\s+((?:[A-Z][A-Za-z]+, )*[A-Z][A-Za-z]+)\\s+Tier:`));
+    const tags = m ? [m[1], ...m[2].split(", ")].filter((t, i, a) => a.indexOf(t) === i) : [];
+    return { icon, desc: /^PoEDB provides/.test(desc) ? "" : desc, tags };
   } catch {
     return undefined;
   }
+}
+/**
+ * The guides name some new supports without their tier ("Impaling Blade"),
+ * while poe2db has one page per tier ("Impaling Blade I"): try that too.
+ */
+async function poe2dbGem(name: string): Promise<DbGem | undefined> {
+  return (await poe2dbPage(name)) ?? (/ (I|II|III|IV|V)$/.test(name) ? undefined : poe2dbPage(name + " I"));
+}
+async function poe2dbIcon(name: string): Promise<string | undefined> {
+  return (await poe2dbGem(name))?.icon;
 }
 
 type Row = Record<string, string | null>;
@@ -188,7 +206,8 @@ async function fetchGems(names: string[]): Promise<GemInfo[]> {
   return gems;
 }
 
-const file = () => path.join(app.getPath("userData"), "gems-v4.json");
+// v5: gems the wiki does not know yet take their description and tags from poe2db
+const file = () => path.join(app.getPath("userData"), "gems-v5.json");
 let cache: Record<string, GemInfo & { at: number }> | undefined;
 
 export async function gemInfo(names: string[]): Promise<Record<string, GemInfo>> {
@@ -213,10 +232,25 @@ export async function gemInfo(names: string[]): Promise<Record<string, GemInfo>>
       // gems the wiki does not know yet: keep at least the picture from poe2db
       for (const n of missing) {
         if (c[n]) continue;
-        const pic = await poe2dbIcon(n);
-        c[n] = pic
-          ? { name: n, support: /support/i.test(n), tags: [], desc: "", stats: [], levels: [], icon: pic, en: { desc: "", stats: [], levels: [] }, at: now }
-          : { name: "", support: false, tags: [], desc: "", stats: [], levels: [], at: now };
+        const db = await poe2dbGem(n);
+        if (!db) {
+          c[n] = { name: "", support: false, tags: [], desc: "", stats: [], levels: [], at: now };
+          continue;
+        }
+        // the description in Portuguese; English for now if the translator is busy
+        let pt = db.desc;
+        let ptPending = false;
+        if (db.desc) {
+          try {
+            pt = (await translate([db.desc], true))[0] || db.desc;
+          } catch {
+            ptPending = true;
+          }
+        }
+        c[n] = {
+          name: n, support: db.tags.includes("Support") || /support/i.test(n), tags: db.tags, desc: pt, stats: [], levels: [], icon: db.icon,
+          en: { desc: db.desc, stats: [], levels: [] }, ...(ptPending ? { ptPending: true } : {}), at: now,
+        };
       }
       fs.writeFileSync(file(), JSON.stringify(c));
     } catch (e) {

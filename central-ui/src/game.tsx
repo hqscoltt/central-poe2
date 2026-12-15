@@ -1196,6 +1196,13 @@ export function SkillList({ stage, prev, level }: { stage: BuildStage; prev?: Bu
             )}
             {isOpen && tx && (
               <div className="skill-more">
+                {!tx.stats.length && !tx.levels.some((l) => l.stats.length) && (
+                  <p className="hint small">
+                    {en
+                      ? "This skill is new in 1.0: the wiki does not have its numbers per level yet. The description above comes from poe2db."
+                      : "Esta skill é nova da versão 1.0: a wiki ainda não tem os números por nível. A descrição acima vem do poe2db."}
+                  </p>
+                )}
                 {tx.stats.length > 0 && <ul className="mods">{tx.stats.map((s, j) => <li key={j}>{s}</li>)}</ul>}
                 {tx.levels.some((l) => l.stats.length) && (
                   <table className="lv-table">
