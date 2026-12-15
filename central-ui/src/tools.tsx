@@ -33,7 +33,8 @@ import {
   Signpost,
 } from "lucide-react";
 import { CLASSES, type ClassInfo, type Def, type Stat } from "./data";
-import { CharPicker, GearDoll, GearFocus, GemList, LangToggle, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame, useLang } from "./game";
+import { CharPicker, GearDoll, GearFocus, GemList, LangToggle, icon, RotationView, SkillList, TreeModal, stageIndex, useBuild, useChar, useGame, useLang } from "./game";
+import { ITEM_GUIDE } from "./itemsguide";
 import { LAYOUT_URL, WALKTHROUGH_URL, ZONE_MAPS, ZONES, zoneTips, type Zone } from "./zones";
 import {
   bridge,
@@ -718,6 +719,59 @@ export function EconomyPanel({ openUrl }: { openUrl: (t: string, u: string) => v
           </table>
         )}
       </section>
+    </Panel>
+  );
+}
+
+/* ================================================================ item guide */
+
+/** Every orb and rune with its picture and what it does, so the player learns them by sight. */
+export function ItemGuidePanel() {
+  const [q, setQ] = useState("");
+  const [tab, setTab] = useStored<string>("itemGuideTab", ITEM_GUIDE[0].id);
+  const query = q.trim().toLowerCase();
+  const groups = query
+    ? ITEM_GUIDE.map((g) => ({ ...g, items: g.items.filter((i) => [i.name, i.pt, i.on, i.does, i.weapon ?? "", i.armour ?? ""].join(" ").toLowerCase().includes(query)) })).filter((g) => g.items.length)
+    : ITEM_GUIDE.filter((g) => g.id === tab);
+  return (
+    <Panel>
+      <Head icon={Coins} title="Itens do jogo" sub="Orbs, fragmentos e runas: o desenho de cada um e o que ele faz." />
+      <div className="ig-bar">
+        {ITEM_GUIDE.map((g) => (
+          <button key={g.id} className={"chip" + (!query && g.id === tab ? " on" : "")} onClick={() => { setTab(g.id); setQ(""); }}>{g.title}</button>
+        ))}
+        <input className="ig-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Procurar (ex.: exalted, vida, gelo)" />
+      </div>
+      {groups.map((g) => (
+        <section key={g.id} className="ig-group">
+          {(query || groups.length > 1) && <h3>{g.title}</h3>}
+          <p className="hint">{g.intro}</p>
+          <div className="ig-list">
+            {g.items.map((i) => (
+              <article key={i.name} className="ig-item card framed">
+                <img className="ig-icon" src={icon(i.icon)} alt="" loading="lazy" />
+                <div className="ig-text">
+                  <h4>{i.name} <small>{i.pt}</small></h4>
+                  {i.weapon ? (
+                    <ul className="ig-rune">
+                      <li><b>Na arma:</b> {i.weapon}</li>
+                      <li><b>Na armadura:</b> {i.armour}</li>
+                    </ul>
+                  ) : (
+                    <>
+                      <p><b>Usa em:</b> {i.on}</p>
+                      <p>{i.does}</p>
+                    </>
+                  )}
+                  {i.tip && <p className="ig-tip">{i.tip}</p>}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ))}
+      {!groups.length && <p className="hint">Nada encontrado para “{q}”.</p>}
+      <p className="legal-note">Imagens: poe2db.tw. Os efeitos podem mudar com atualizações do jogo: passe o mouse no item dentro do jogo para conferir.</p>
     </Panel>
   );
 }

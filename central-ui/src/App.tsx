@@ -23,13 +23,14 @@ import {
   Play,
   UserCog,
   Signpost,
+  Coins,
 } from "lucide-react";
 import { CLASSES, SITES, classGuideUrl } from "./data";
 import { Onboarding } from "./Onboarding";
 import poe2Icon from "./poe2-icon.png";
 import { NotificationBell } from "./Bell";
 import { AppContext, HomePanel, SitePanel, type AppActions } from "./panels";
-import { BuildPanel, CampaignPanel, EconomyPanel, FilterPanel, ItemCheckPanel, LevelingPanel } from "./tools";
+import { BuildPanel, CampaignPanel, EconomyPanel, FilterPanel, ItemCheckPanel, ItemGuidePanel, LevelingPanel } from "./tools";
 import { bridge, clearLayout, readLayout, saveLayout, useProfile, useSidebarPinned } from "./store";
 
 const theme: DockviewTheme = { name: "central", className: "dockview-theme-central" };
@@ -41,6 +42,7 @@ const components = {
   "t-leveling": () => { const a = useA(); return <LevelingPanel profile={a.profile} openUrl={a.openUrl} openPlan={a.openPlan} />; },
   "t-campaign": () => <CampaignPanel openUrl={useA().openUrl} />,
   "t-item": () => <ItemCheckPanel profile={useA().profile} />,
+  "t-items-guide": () => <ItemGuidePanel />,
   "t-filter": () => <FilterPanel openUrl={useA().openUrl} />,
   "t-build": () => { const a = useA(); return <BuildPanel profile={a.profile} openUrl={a.openUrl} onUseClass={a.setClass} />; },
   "t-economy": () => <EconomyPanel openUrl={useA().openUrl} />,
@@ -50,6 +52,7 @@ const TOOLS = [
   { id: "t-leveling", title: "Leveling", hint: "Onde você está no jogo", icon: MapPinned },
   { id: "t-campaign", title: "Campanha", hint: "O que fazer em cada área", icon: Signpost },
   { id: "t-item", title: "Esse item serve?", hint: "Confere para a sua classe", icon: ShieldCheck },
+  { id: "t-items-guide", title: "Itens do jogo", hint: "Orbs e runas: o que cada um faz", icon: Coins },
   { id: "t-filter", title: "Filtro de Loot", hint: "Instalar o NeverSink", icon: Funnel },
   { id: "t-build", title: "Plano da build", hint: "O que buscar no seu nível", icon: Import },
   { id: "t-economy", title: "Economia", hint: "Preço das moedas", icon: TrendingUp },

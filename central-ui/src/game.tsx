@@ -228,6 +228,12 @@ function frameName(n: TreeNode, st: "alloc" | "path" | "unalloc") {
  * The tree with the game's own art (from Path of Building), drawn on a canvas.
  * Drag to move, wheel to zoom. The mouse snaps to the nearest point.
  */
+/** Points the game hides until a notable is taken (the Shadow's "secret" Brotherhood branch). */
+const SECRET_NODES: Record<number, string> = Object.fromEntries(
+  [25226, 40171, 12080, 10451, 35965, 2024, 20445, 49819].map((id) => [id, "Oath of the Brotherhood"]),
+);
+const secretNote = (id: number) => (SECRET_NODES[id] ? `🔒 Só aparece no jogo depois de pegar ${SECRET_NODES[id]}` : "");
+
 function TreeCanvas({
   tree, cls, ascendancy, path, ascPath = [], have, onHover,
 }: {
@@ -376,6 +382,16 @@ function TreeCanvas({
         ctx.strokeStyle = st === "path" ? "rgba(134,221,111,.95)" : "rgba(240,205,130,.9)";
         ctx.lineWidth = Math.max(st === "path" ? 10 : 7, (st === "path" ? 2.5 : 1.8) / k);
         ctx.stroke();
+      }
+      if (SECRET_NODES[n[0]] && st !== "alloc") {
+        // hidden in the game until its notable is taken: dashed purple ring
+        ctx.beginPath();
+        ctx.arc(nx, ny, fh * 1.4, 0, Math.PI * 2);
+        ctx.setLineDash([fh * 0.35, fh * 0.25]);
+        ctx.strokeStyle = "rgba(190,140,255,.95)";
+        ctx.lineWidth = Math.max(6, 1.6 / k);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
     }
     // the one under the mouse
@@ -618,8 +634,15 @@ export function TreeModal({
     // "+5 to any Attribute": say which one the guide picks
     const nodes = r.tree.nodes.map((n): TreeNode => {
       const a = attrs[n[0]];
-      // only the "+5 to any Attribute" points: a guide also stores choices for ascendancy points
-      if (a === undefined || n[6] || !/attribute/i.test(n[4]) || !ATTR_PICK[a]) return n;
+      if (a === undefined) return n;
+      // other "Select One" points (ascendancy ones too): the guide keeps which option, counted from 0
+      if (n[6] || !/attribute/i.test(n[4]) || !ATTR_PICK[a]) {
+        // the options sit in the tree data under "1", "2"…, the same order as in the game
+        const o = r.tree.variants?.[n[0]]?.[String(a + 1)];
+        if (o) return [n[0], n[1], n[2], n[3], `${n[4]} → ${o[0]}`, [`Select One: escolha a opção ${a + 1} no jogo`, ...o[1]], n[6], o[2] >= 0 ? o[2] : n[7]];
+        // no options in the tree data: nothing to choose in the game
+        return n;
+      }
       return [n[0], n[1], n[2], n[3], `Attribute → ${ATTR_PICK[a][0]} (${ATTR_PICK[a][2]})`, [`${ATTR_PICK[a][1]}`, "Select One: escolha esta opção no jogo"], n[6], n[7]];
     });
     return { tree: { ...r.tree, nodes }, alias: r.alias };
@@ -661,6 +684,7 @@ export function TreeModal({
             <span><i className="dot done" /> já deveria ter</span>
             <span><i className="dot next" /> próximos pontos</span>
             <span><i className="dot later" /> depois (o resto da build)</span>
+            <span><i className="dot secret" /> 🔒 escondido no jogo até pegar o notável</span>
           </div>
         </div>
         <aside className="tree-side">
@@ -670,7 +694,7 @@ export function TreeModal({
               <p className="hint">Você deve ter uns <b>{have}</b> pontos neste nível (aprox.).</p>
               <ol className="node-list">
                 {nextNodes.map((n) => (
-                  <li key={n[0]} className={"k-" + n[3]}><b>{n[4]}</b>{n[5].length > 0 && <small>{n[5].join(" · ")}</small>}</li>
+                  <li key={n[0]} className={"k-" + n[3]}><b>{n[4]}</b>{secretNote(n[0]) && <em className="secret">{secretNote(n[0])}</em>}{n[5].length > 0 && <small>{n[5].join(" · ")}</small>}</li>
                 ))}
                 {!nextNodes.length && <li>Você já pegou todos os pontos da build.</li>}
               </ol>
@@ -693,6 +717,7 @@ export function TreeModal({
                 {bigOnes.map(({ n, i }) => (
                   <li key={n[0]} className={(i < have ? "got " : "") + "k-" + n[3]}>
                     <b>{n[4]}</b> <em>nv ~{levelFor(i)}</em>
+                    {secretNote(n[0]) && <em className="secret">{secretNote(n[0])}</em>}
                     {n[5].length > 0 && <small>{n[5].join(" · ")}</small>}
                   </li>
                 ))}
@@ -714,6 +739,7 @@ export function TreeModal({
         <Tip x={hover.x} y={hover.y} className={"node-tip k-" + hover.n[3]}>
           <b>{hover.n[4] || "Ponto"}</b>
           <small>{kindPt(hover.n)}{hover.n[6] ? ` · ${hover.n[6]}` : ""}{mainPath.includes(hover.n[0]) ? ` · na build (ponto ${mainPath.indexOf(hover.n[0]) + 1})` : ascPath.includes(hover.n[0]) ? ` · ascensão (ponto ${ascPath.indexOf(hover.n[0]) + 1}, ${trialPt[ascPath.indexOf(hover.n[0])] ?? ""})` : ""}</small>
+          {secretNote(hover.n[0]) && <span className="secret">{secretNote(hover.n[0])}</span>}
           {hover.n[5].map((s, i) => <span key={i}>{s}</span>)}
         </Tip>
       )}
